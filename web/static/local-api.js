@@ -1,9 +1,9 @@
-/* Browser-only demonstration adapter. No server, authentication or shared data.
-   A selected employee role is a UX preview, never an access-control boundary. */
+/* Browser storage for a personal workspace; no shared server or authentication.
+   The legacy demonstration factory remains available for isolated fixtures. */
 (function (root, factory) {
   const exported = factory();
   if (typeof module === 'object' && module.exports) module.exports = exported;
-  else root.createDemoApi = exported.createDemoApi;
+  else {root.createDemoApi = exported.createDemoApi;root.createLocalApi = exported.createLocalApi;}
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
@@ -100,11 +100,11 @@
     return out;
   }
 
-  function normalizeData(input) {
+  function normalizeData(input, {localMode = false} = {}) {
     object(input, 'Набор данных');const out = {};
     for (const key of COLLECTIONS) {const rows = input[key] ?? [];if (!Array.isArray(rows) || rows.length > 20000) fail(`Раздел «${key}» имеет неверный формат или слишком велик.`);out[key] = rows;}
     out.users = out.users.map(u => ({id: id(u.id), name: text(u.name, 'Имя', 120, 1), email: email(u.email), role: enumValue(u.role, ['manager', 'employee'], 'Роль'), active: bool(u.active ?? true, 'Доступ') ? 1 : 0, created_at: u.created_at || timestamp()}));
-    if (!out.users.some(u => u.role === 'manager' && u.active)) fail('В демонстрации должен быть активный руководитель.');
+    if (!out.users.some(u => u.role === 'manager' && u.active)) fail('В рабочем пространстве должен быть активный руководитель.');
     if (new Set(out.users.map(u => u.email)).size !== out.users.length) fail('Почта сотрудников не должна повторяться.');
     const versions = row => ({version: id(row.version ?? 1, 'Версия'), created_at: isoTimestamp(row.created_at || timestamp()), updated_at: isoTimestamp(row.updated_at || row.created_at || timestamp())});
     out.goals = out.goals.map(g => ({id: id(g.id), ...goalFields(g), ...versions(g)}));
@@ -117,7 +117,7 @@
     out.tasks = out.tasks.map(t => ({id: id(t.id), plan_id: id(t.plan_id), assignee_id: id(t.assignee_id), ...taskFields(t), status: enumValue(t.status ?? 'planned', ['planned', 'in_progress', 'submitted', 'accepted', 'returned'], 'Статус задачи'), review_note: text(t.review_note ?? '', 'Замечание', 3000), ...versions(t)}));
     out.reports = out.reports.map(r => ({id: id(r.id), task_id: id(r.task_id), author_id: id(r.author_id), text: text(r.text, 'Отчёт', 10000, 3), evidence_url: url(r.evidence_url ?? ''), status: enumValue(r.status ?? 'submitted', ['submitted', 'accepted', 'returned'], 'Статус отчёта'), review_comment: text(r.review_comment ?? '', 'Комментарий', 3000), reviewed_by: nullableID(r.reviewed_by), created_at: r.created_at || timestamp(), reviewed_at: r.reviewed_at || null}));
     out.kpis = out.kpis.map(k => ({id: id(k.id), assignee_id: id(k.assignee_id), direction: enumValue(k.direction, ['cabins', 'formwork'], 'Направление показателя'), period: month(k.period), ...kpiPlanFields(k), status: enumValue(k.status ?? 'draft', ['draft', 'approved', 'closed'], 'Статус показателя'), actual_quotes: number(k.actual_quotes, 'Факт КП', {min: 0, max: 1_000_000, integer: true, nullable: true}), actual_cost: amount(k.actual_cost, 'Расходы'), quality_confirmed: bool(k.quality_confirmed ?? false, 'Качество КП'), fact_verified: bool(k.fact_verified ?? false, 'Подтверждение факта'), ...versions(k)}));
-    out.audit = out.audit.map(a => ({id: id(a.id), actor_id: nullableID(a.actor_id), actor_name: text(a.actor_name ?? 'Демонстрация', 'Автор события', 120), action: text(a.action, 'Действие', 200, 1), entity_type: text(a.entity_type ?? '', 'Тип события', 30), entity_id: nullableID(a.entity_id), detail: typeof a.detail === 'string' ? text(a.detail, 'Детали события', 200000) : JSON.stringify(a.detail ?? ''), created_at: a.created_at || timestamp()}));
+    out.audit = out.audit.map(a => ({id: id(a.id), actor_id: nullableID(a.actor_id), actor_name: text(a.actor_name ?? 'Рабочее пространство', 'Автор события', 120), action: text(a.action, 'Действие', 200, 1), entity_type: text(a.entity_type ?? '', 'Тип события', 30), entity_id: nullableID(a.entity_id), detail: typeof a.detail === 'string' ? text(a.detail, 'Детали события', 200000) : JSON.stringify(a.detail ?? ''), created_at: a.created_at || timestamp()}));
     for (const key of COLLECTIONS) {
       if (new Set(out[key].map(r => r.id)).size !== out[key].length) fail(`В разделе «${key}» повторяются идентификаторы.`);
       for (const item of out[key]) {if (item.created_at) isoTimestamp(item.created_at);if (item.updated_at) isoTimestamp(item.updated_at);if (item.reviewed_at) isoTimestamp(item.reviewed_at);}
@@ -141,48 +141,50 @@
       if (k.status === 'closed' && !k.fact_verified) fail('Закрытый показатель должен содержать подтверждённый факт.');
     }
     const selected = input.selected_user_id ?? input.user?.id;
-    out.selected_user_id = out.users.some(u => u.id === selected && u.active) ? selected : out.users.find(u => u.role === 'manager' && u.active).id;
+    out.selected_user_id = !localMode && out.users.some(u => u.id === selected && u.active) ? selected : out.users.find(u => u.role === 'manager' && u.active).id;
     out.next_ids = {};
     for (const key of COLLECTIONS) {
       const minimum = out[key].reduce((max, r) => Math.max(max, r.id), 0) + 1;
       out.next_ids[key] = input.next_ids?.[key] == null ? minimum : number(input.next_ids[key], 'Следующий идентификатор', {min: minimum, integer: true});
     }
-    out.today = input.today == null ? today() : isoDate(input.today, 'Дата демонстрации');
-    out.demo_mode = true;
+    out.today = localMode || input.today == null ? today() : isoDate(input.today, 'Дата');
+    out.demo_mode = !localMode;
+    if (localMode) out.local_mode = true;
     return out;
   }
 
-  function createDemoApi({initialData, storageKey = 'daya-coo-demo-v1'} = {}) {
-    if (!initialData) fail('Для демонстрации нужен исходный набор вымышленных данных.');
-    text(storageKey, 'Ключ демонстрации', 200, 5);
-    const seed = normalizeData(clone(initialData));let data = clone(seed);let storage = null;
+  function createBrowserApi({initialData, storageKey, localMode = false} = {}) {
+    if (!initialData) fail('Не задано начальное рабочее пространство.');
+    text(storageKey, 'Ключ хранилища', 200, 5);
+    const seed = normalizeData(clone(initialData), {localMode});let data = clone(seed);let storage = null;
     try {storage = globalThis.localStorage || null;} catch {storage = null;}
     if (storage) {
       let existing;try {existing = storage.getItem(storageKey);} catch {storage = null;}
       if (existing) {
-        let parsed;try {parsed = JSON.parse(existing);} catch {fail('Сохранённые демонстрационные данные повреждены. Экспортируйте их вручную перед очисткой хранилища.');}
+        let parsed;try {parsed = JSON.parse(existing);} catch {fail('Сохранённые данные повреждены. Сохраните копию хранилища перед восстановлением.');}
         data = fromSnapshot(parsed);
       }
     }
-    function snapshot() {return {schema_version: SCHEMA_VERSION, exported_at: timestamp(), data: clone(data)};}
+    function currentDay() {return localMode ? today() : data.today;}
+    function snapshot() {const output = clone(data);if (localMode) output.today = currentDay();return {schema_version: SCHEMA_VERSION, exported_at: timestamp(), data: output};}
     function fromSnapshot(value) {
-      object(value, 'Файл демонстрации');
-      if (value.schema_version !== SCHEMA_VERSION) fail('Версия файла демонстрации не поддерживается.');
-      let size;try {size = JSON.stringify(value).length;} catch {fail('Не удалось прочитать файл демонстрации.');}
-      if (size > MAX_SNAPSHOT_SIZE) fail('Файл демонстрации слишком велик.');
-      return normalizeData(value.data);
+      object(value, 'Файл данных');
+      if (value.schema_version !== SCHEMA_VERSION) fail('Версия файла данных не поддерживается.');
+      let size;try {size = JSON.stringify(value).length;} catch {fail('Не удалось прочитать файл данных.');}
+      if (size > MAX_SNAPSHOT_SIZE) fail('Файл данных слишком велик.');
+      return normalizeData(value.data, {localMode});
     }
     function persist() {
       const encoded = JSON.stringify(snapshot());
-      if (encoded.length > MAX_SNAPSHOT_SIZE) fail('Демонстрация достигла лимита данных. Экспортируйте её и начните новый тест.');
+      if (encoded.length > MAX_SNAPSHOT_SIZE) fail('Достигнут лимит локального хранилища. Сохраните копию данных для переноса в общее хранилище.');
       if (!storage) fail('Хранилище браузера недоступно. Изменения не сохранены. Разрешите локальное хранение для этой страницы.');
       try {storage.setItem(storageKey, encoded);} catch {fail('Браузер не смог сохранить изменения. Они не применены. Экспортируйте данные и проверьте доступное место.');}
     }
     function transaction(fn) {const before = clone(data);try {const result = fn();persist();return clone(result);} catch (error) {data = before;throw error;}}
-    function actor() {const user = data.users.find(u => u.id === data.selected_user_id && u.active);if (!user) fail('Выберите активную демонстрационную роль.', 401);return user;}
-    function requireManager() {if (actor().role !== 'manager') fail('Это действие доступно руководителю в демонстрации.', 403);}
+    function actor() {const user = data.users.find(u => u.id === data.selected_user_id && u.active);if (!user) fail('Выберите действующего сотрудника.', 401);return user;}
+    function requireManager() {if (actor().role !== 'manager') fail('Это действие доступно руководителю.', 403);}
     function row(collection, itemId) {const value = data[collection].find(r => r.id === Number(itemId));if (!value) fail('Запись не найдена.', 404);return value;}
-    function activeUser(itemId) {const user = row('users', itemId);if (!user.active) fail('Демонстрационный сотрудник отключён.');return user;}
+    function activeUser(itemId) {const user = row('users', itemId);if (!user.active) fail('Сотрудник отключён.');return user;}
     function access(item) {if (actor().role !== 'manager' && item.assignee_id !== actor().id) fail('Запись не найдена.', 404);}
     function version(item, expected, key = 'version') {id(expected, 'Версия');if (item[key] !== expected) fail('Данные уже изменились. Обновите представление и повторите действие.', 409);}
     function nextId(collection) {const result = data.next_ids[collection];data.next_ids[collection]++;return result;}
@@ -199,7 +201,7 @@
       const planIDs = new Set(plans.map(p => p.id));
       const tasks = data.tasks.filter(t => planIDs.has(t.plan_id)).map(t => ({...clone(t), latest_report: clone(data.reports.filter(r => r.task_id === t.id).sort((a,b) => b.id-a.id)[0] || null)}));
       const taskIDs = new Set(tasks.map(t => t.id)), goalIDs = new Set(plans.map(p => p.goal_id));
-      return {user: clone(user), users: clone(isManager ? data.users : [user]), goals: clone(data.goals.filter(g => isManager || goalIDs.has(g.id))), plans, tasks, reports: clone(data.reports.filter(r => taskIDs.has(r.task_id))), kpis: data.kpis.filter(k => isManager || k.assignee_id === user.id).map(kpiOutput), audit: clone(isManager ? data.audit.slice(-200).reverse() : []), today: data.today, demo_mode: true, demo_local: true, demo_storage: storage ? 'browser' : 'unavailable', demo_notice: storage ? 'Тестовый режим. Данные сохраняются только в этом браузере. Переключение роли не является авторизацией.' : 'Хранилище браузера недоступно. Данные можно посмотреть; сохранение изменений заблокировано.'};
+      return {user: clone(user), users: clone(isManager ? data.users : [user]), goals: clone(data.goals.filter(g => isManager || goalIDs.has(g.id))), plans, tasks, reports: clone(data.reports.filter(r => taskIDs.has(r.task_id))), kpis: data.kpis.filter(k => isManager || k.assignee_id === user.id).map(kpiOutput), audit: clone(isManager ? data.audit.slice(-200).reverse() : []), today: currentDay(), demo_mode: !localMode, demo_local: !localMode, local_mode: localMode, local_storage: storage ? 'browser' : 'unavailable', demo_storage: storage ? 'browser' : 'unavailable', local_notice: storage ? 'Данные сохраняются в этом браузере. Для переноса используйте сохранённую копию.' : 'Хранилище браузера недоступно. Сохранение изменений заблокировано.', demo_notice: storage ? 'Данные сохраняются только в этом браузере. Просмотр сотрудника не является входом в систему.' : 'Хранилище браузера недоступно. Данные можно посмотреть; сохранение изменений заблокировано.'};
     }
     function validateProposal(plan, tasks, start, end) {
       if (!Array.isArray(tasks) || !tasks.length || tasks.length > 100) fail('В плане должно быть от 1 до 100 задач.');
@@ -220,15 +222,15 @@
     async function request(path, {method = 'GET', body} = {}) {
       method = method.toUpperCase();const pathname = String(path).replace(/^\/api(?=\/)/, '').split('?')[0];const payload = body ?? {};
       if (method === 'GET') {
-        if (pathname === '/health') return {status: 'ok', demo_mode: true};
-        if (pathname === '/auth/me') return {user: clone(actor()), csrf_token: '', demo_mode: true};
+        if (pathname === '/health') return {status: 'ok', demo_mode: !localMode, local_mode: localMode};
+        if (pathname === '/auth/me') return {user: clone(actor()), csrf_token: '', demo_mode: !localMode, local_mode: localMode};
         if (pathname === '/bootstrap') return bootstrap();
-        if (pathname === '/invites/info') fail('В этой демонстрации нет приглашений для других устройств. Используйте переключатель роли.');
-        fail('Раздел демонстрации не найден.', 404);
+        if (pathname === '/invites/info') fail('Приглашения доступны после подключения общей базы и отдельных учётных записей.');
+        fail('Раздел не найден.', 404);
       }
       object(payload);
-      if (pathname === '/auth/login' || pathname === '/auth/accept-invite') fail('В демонстрации пароль не используется. Выберите роль на панели просмотра.');
-      if (pathname === '/auth/logout') return {ok: true, demo_mode: true};
+      if (pathname === '/auth/login' || pathname === '/auth/accept-invite') fail('В личном рабочем пространстве вход по паролю не настроен.');
+      if (pathname === '/auth/logout') return {ok: true, demo_mode: !localMode, local_mode: localMode};
       return transaction(() => {
         let match;
         if (method === 'POST' && pathname === '/goals') {
@@ -299,32 +301,45 @@
           if (action === 'fact') {if (item.status === 'closed') fail('Месяц закрыт. Факт не редактируется.', 409);Object.assign(item, {actual_quotes: number(payload.actual_quotes, 'Факт КП', {min: 0, max: 1_000_000, integer: true}), actual_cost: amount(payload.actual_cost, 'Расходы', 1_000_000_000_000, false), quality_confirmed: bool(payload.quality_confirmed ?? false, 'Качество КП'), fact_verified: false});touch(item);record('Представлен факт показателя', 'kpi', item.id, {before, reported: payload});return kpiOutput(item);}
           if (action === 'verify') {if (item.status !== 'approved' || item.actual_quotes == null || item.actual_cost == null) fail('Нужны утверждённый план и заполненный факт.', 409);item.fact_verified = true;touch(item);record('Факт показателя подтверждён', 'kpi', item.id, item);return kpiOutput(item);}
           if (item.status !== 'approved' || !item.fact_verified) fail('Для закрытия нужны утверждённый план и проверенный факт.', 409);
-          if (item.period >= data.today.slice(0,7)) fail('Месяц ещё не завершён. Пока доступен предварительный расчёт.', 409);
+          if (item.period >= currentDay().slice(0,7)) fail('Месяц ещё не завершён. Пока доступен предварительный расчёт.', 409);
           item.status = 'closed';touch(item);const result = kpiOutput(item);record('Закрыт месяц показателя', 'kpi', item.id, result);return result;
         }
         if (method === 'POST' && pathname === '/invites') {
-          requireManager();const name = text(payload.name, 'Имя', 120, 1), address = email(payload.email);if (data.users.some(u => u.email === address)) fail('Демонстрационный сотрудник с этой почтой уже существует.', 409);
-          const user = {id: nextId('users'), name, email: address, role: 'employee', active: 1, created_at: timestamp()};data.users.push(user);record('Добавлен демонстрационный сотрудник', 'user', user.id, name);
-          return {user: clone(user), invite_url: '', expires_at: null, demo_only: true, notice: 'Создан только тестовый сотрудник в этом браузере. Переключите роль на панели демонстрации. Ссылки для доступа с другого устройства и пароль не создаются.'};
+          requireManager();const name = text(payload.name, 'Имя', 120, 1), address = localMode && (payload.email == null || payload.email === '') ? `employee-${data.next_ids.users}@workspace.invalid` : email(payload.email);if (data.users.some(u => u.email === address)) fail('Сотрудник с этой почтой уже существует.', 409);
+          const user = {id: nextId('users'), name, email: address, role: 'employee', active: 1, created_at: timestamp()};data.users.push(user);record('Добавлен сотрудник', 'user', user.id, name);
+          return {user: clone(user), invite_url: '', expires_at: null, demo_only: !localMode, local_only: localMode, notice: 'Создана запись сотрудника для назначения планов и контроля результатов. Ссылка для входа с другого устройства появится после подключения общей базы и отдельных учётных записей.'};
         }
-        if (method === 'POST' && (match = pathname.match(/^\/users\/(\d+)\/disable$/))) {requireManager();const user = row('users', match[1]);if (user.role === 'manager') fail('Руководителя демонстрации отключить нельзя.', 403);user.active = 0;record('Доступ сотрудника отключён', 'user', user.id, user.name);return {ok: true};}
-        fail('Действие демонстрации не найдено.', 404);
+        if (method === 'POST' && (match = pathname.match(/^\/users\/(\d+)\/disable$/))) {requireManager();const user = row('users', match[1]);if (user.role === 'manager') fail('Руководителя рабочего пространства отключить нельзя.', 403);user.active = 0;record('Доступ сотрудника отключён', 'user', user.id, user.name);return {ok: true};}
+        fail('Действие не найдено.', 404);
       });
+    }
+    function legacyRaw() {
+      if (!localMode || !storage || storageKey === 'daya-coo-demo-v1') return null;
+      try {return storage.getItem('daya-coo-demo-v1');} catch {return null;}
     }
     return {
       request,
       getData: bootstrap,
       exportData: snapshot,
+      hasLegacyData() {return Boolean(legacyRaw());},
+      exportLegacyData() {
+        const raw = legacyRaw();if (!raw) fail('Прежняя сохранённая копия не найдена.');
+        let value;try {value = JSON.parse(raw);} catch {fail('Прежняя копия повреждена. Она сохранена в браузере без изменений.');}
+        // Validate without normalizing or rewriting the original backup.
+        fromSnapshot(value);return clone(value);
+      },
       importData(value) {const imported = fromSnapshot(value);return transaction(() => {data = imported;return bootstrap();});},
       reset() {return transaction(() => {data = clone(seed);return bootstrap();});},
       setRole(selection) {
         const role = typeof selection === 'string' ? selection : object(selection).role;
         enumValue(role, ['manager','employee'], 'Роль');const selectedId = typeof selection === 'object' ? selection.userId : null;
         const user = data.users.find(u => u.active && u.role === role && (selectedId == null || u.id === selectedId));
-        if (!user) fail('Нет активного тестового сотрудника для выбранной роли.');
+        if (!user) fail('Нет действующего сотрудника для выбранной роли.');
         return transaction(() => {data.selected_user_id = user.id;return bootstrap();});
       }
     };
   }
-  return {createDemoApi};
+  function createDemoApi(options = {}) {return createBrowserApi({...options, storageKey: options.storageKey || 'daya-coo-demo-v1', localMode: false});}
+  function createLocalApi(options = {}) {return createBrowserApi({...options, storageKey: options.storageKey || 'daya-coo-workspace-v1', localMode: true});}
+  return {createDemoApi, createLocalApi};
 });

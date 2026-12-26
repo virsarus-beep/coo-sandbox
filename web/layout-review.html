@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка адаптивного интерфейса</title>
+<style>body{margin:0;padding:16px;background:#dce7eb;font:14px system-ui;color:#183a50}nav{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}a{color:#00786f}#frame{background:white;box-shadow:0 12px 50px #0b294029}iframe{display:block;border:0;width:100%;height:100%}p{font-size:12px}</style></head>
+<body><nav aria-label="Ширина экрана"><a href="?w=360&h=800">360</a><a href="?w=390&h=844">390</a><a href="?w=430&h=932">430</a><a href="?w=768&h=1024">768</a><a href="?w=820&h=1180">820</a><a href="?w=1280&h=900">1280</a></nav><div id="frame"><iframe title="Рабочее приложение" name="coo-review" src="./#overview"></iframe></div>
+<script>const p=new URLSearchParams(location.search);const w=[360,390,430,768,820,1280].includes(Number(p.get('w')))?Number(p.get('w')):390;const h=Math.max(700,Math.min(Number(p.get('h'))||844,1180));document.getElementById('frame').style.cssText=`width:${w}px;height:${h}px`;</script></body></html>
