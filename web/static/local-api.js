@@ -344,7 +344,7 @@
         if (method === 'POST' && pathname === '/kpis') {
           requireManager();activeUser(id(payload.assignee_id));const direction = enumValue(payload.direction, ['cabins','formwork'], 'Направление'), periodValue = month(payload.period);
           if (data.kpis.some(k => k.assignee_id === payload.assignee_id && k.direction === direction && k.period === periodValue)) fail('Показатель сотрудника по этому направлению и месяцу уже существует.', 409);
-          const fields = kpiPlanFields({...payload, cost_limit: payload.cost_limit ?? (direction === 'cabins' ? 3500 : null)});
+          const fields = kpiPlanFields({...payload, cost_limit: Object.hasOwn(payload, 'cost_limit') ? payload.cost_limit : 3500});
           const item = {id: nextId('kpis'), assignee_id: payload.assignee_id, direction, period: periodValue, ...fields, status: 'draft', actual_quotes: null, actual_cost: null, quality_confirmed: false, fact_verified: false, version: 1, created_at: timestamp(), updated_at: timestamp()};data.kpis.push(item);record('Создан план показателя', 'kpi', item.id, item);return kpiOutput(item);
         }
         if ((method === 'POST' || method === 'PUT') && (match = pathname.match(/^\/kpis\/(\d+)\/(plan|approve|fact|verify|close)$/))) {
