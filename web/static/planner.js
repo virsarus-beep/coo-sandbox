@@ -117,7 +117,9 @@ const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){ret
  }};
 function go(target){close();if(page===target)render();else location.hash=target}
 function navEntry(k){return `<a href="#${k}" class="pn ${k===page?'chosen':''}" ${k===page?'aria-current="page"':''}>${icon(k)}<span>${names[k]}</span>${k==='tasks'&&ctx.workspace?.counts.active?`<i>${ctx.workspace.counts.active}</i>`:''}</a>`}
-const primary=['overview','tasks','calendar','plans'], secondary=['projects','goals','kpis','team','history','settings'];
+const common=['overview','tasks','calendar'], management=['goals','kpis','team','history'];
+const dock=[...common,'projects'], secondary=['plans',...management,'settings'];
+const rail=[...common,'plans','projects'];
 function more(){const m=modal('Разделы',`<nav class="more-menu">${secondary.map(navEntry).join('')}</nav>`);m.onclick=e=>{if(e.target.closest('a'))close()}}
 function render(){
  const w=ctx.workspace;if(!w&&!validKey(token))return;
@@ -129,14 +131,14 @@ function render(){
  if(page!==next){window.scrollTo(0,0);page=next}
  document.title=names[page]+' · Плановик COO';
  shell.innerHTML=`<aside class="rail"><a class="brand" href="#overview"><img src="./static/favicon.svg" width="32" height="32" alt="">Плановик <b>COO</b></a>
- <nav aria-label="Работа">${primary.map(navEntry).join('')}${navEntry('projects')}<div class="rail-label">Управление</div>${secondary.slice(1,-1).map(navEntry).join('')}</nav>
+ <nav aria-label="Работа">${rail.map(navEntry).join('')}<div class="rail-label">Управление</div>${management.map(navEntry).join('')}</nav>
  <div class="rail-bottom">${navEntry('settings')}</div></aside>
  <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
  <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
  <div id="network" role="status" hidden></div>
  ${page==='overview'?`<button class="legacy" data-do="old" ${oldCopy?'':'hidden'}>На этом устройстве есть прежняя копия. Проверить перенос →</button>`:''}
  <main id="canvas"></main></div>
- <nav class="dock" aria-label="Основная навигация">${primary.map(navEntry).join('')}<button class="pn ${secondary.includes(page)?'chosen':''}" data-do="more">${icon('more')}<span>Ещё</span></button></nav>`;
+ <nav class="dock" aria-label="Основная навигация">${dock.map(navEntry).join('')}<button class="pn ${secondary.includes(page)?'chosen':''}" data-do="more">${icon('more')}<span>Ещё</span></button></nav>`;
  paintConnection();
  ctx.el=$('#canvas');
  ctx.refreshTasks=null;
