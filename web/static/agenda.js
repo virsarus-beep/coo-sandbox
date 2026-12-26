@@ -198,7 +198,7 @@
       <p class="ag-dim">${ev.status==='tentative'?'Предварительно':'Подтверждено'}${ev.location?' · '+e(ev.location):''}</p>
       ${url?`<a class="ag-join" href="${e(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Подключиться к встрече ↗</a>`:''}
       ${ev.notes?`<p class="ag-notes">${e(ev.notes)}</p>`:''}
-      ${alerts.length?`<div class="ag-reminders"><strong>Напоминания в MAX</strong>
+      ${alerts.length?`<div class="ag-reminders"><strong>Напоминания</strong>
         ${alerts.map(r=>`<div><span>${when(r.scheduled_at)} МСК</span><small>${REMINDER_STATE[r.status]||'Уточняется'}</small></div>`).join('')}</div>`:''}
       <div class="ag-actions">
         <button type="button" class="btn danger" data-ag="delete">Удалить</button>
@@ -246,7 +246,7 @@
     const box=ctx.modal('Удалить событие?',`<div class="ag-dialog">
       <h3>${ctx.esc(ev.title)}</h3>
       <p class="ag-datetime">${span(ev.starts_at,ev.ends_at)} МСК</p>
-      <p class="ag-notes">Событие исчезнет из календаря. Его предстоящие напоминания в MAX будут отменены.</p>
+      <p class="ag-notes">Событие исчезнет из календаря. Предстоящие напоминания будут отменены.</p>
       <p data-ag-error role="alert"></p>
       <div class="ag-actions"><button type="button" data-ag="back" class="btn">Оставить</button>
       <button type="button" data-ag="remove" class="btn danger">Удалить событие</button></div></div>`);
@@ -278,7 +278,7 @@
         <div class="field"><label for="ag-until">Время</label><input id="ag-until" name="toTime" type="time" required value="${hm(end)}"></div>
       </div>
       <p data-ag-conflict class="ag-hint" role="status"></p>
-      <div class="ag-alert-options"><strong>Напомнить в MAX</strong>
+      <div class="ag-alert-options"><strong>Напомнить</strong>
         <div>${choices.map(n=>`<label><input type="checkbox" name="reminders" value="${n}" ${selected.includes(n)?'checked':''}><span>${reminderText(n)}</span></label>`).join('')}</div>
         <p data-ag-preview class="ag-dim"></p>
       </div>

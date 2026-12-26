@@ -431,7 +431,7 @@
     box.querySelector('[data-cancel]').onclick=()=>t?details(ctx,t):ctx.close();
     const control=box.querySelector('[data-control]');
     const explain=()=>{control.textContent=f.followup_date.value?
-      (f.followup_date.value>ctx.today?'Напоминание в MAX — '+date(f.followup_date.value)+', 09:00 МСК. ':'Дата контроля будет видна в календаре. ')+(!f.due_date.value?'Срок выполнения согласуете отдельно.':'')
+      (f.followup_date.value>ctx.today?'Напоминание — '+date(f.followup_date.value)+', 09:00 МСК. ':'Дата контроля будет видна в календаре. ')+(!f.due_date.value?'Срок выполнения согласуете отдельно.':'')
       : 'Если срок пока неизвестен, укажите, когда уточнить готовность.';};
     explain();
     f.due_date.onchange=()=>{

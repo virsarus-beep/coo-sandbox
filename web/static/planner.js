@@ -8,8 +8,8 @@ const iso=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(
 const date=d=>d?String(d).slice(0,10).split('-').reverse().join('.'):'';
 const time=d=>new Date(d).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const shortDate=d=>new Date(d+'T12:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'}).replace(/\.$/,'');
-const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',projects:'Проекты',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',settings:'Данные и доступ'};
-const paths={projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
+const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',projects:'Проекты',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',notifications:'Уведомления',settings:'Данные и доступ'};
+const paths={notifications:'M5 10a7 7 0 0 1 14 0c0 3 1 5 2 7H3c1-2 2-4 2-7M10 20q2 3 4 0M12 2v1',projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
 let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
 let requestsInFlight=0;
@@ -122,21 +122,22 @@ const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){ret
 function go(target){close();if(page===target)render();else location.hash=target}
 function navEntry(k){return `<a href="#${k}" class="pn ${k===page?'chosen':''}" ${k===page?'aria-current="page"':''}>${icon(k)}<span>${names[k]}</span>${k==='tasks'&&ctx.workspace?.counts.active?`<i>${ctx.workspace.counts.active}</i>`:''}</a>`}
 const common=['overview','tasks','calendar'], management=['goals','kpis','team','history'];
-const dock=[...common,'projects'], secondary=['plans',...management,'settings'];
+const dock=[...common,'projects'], secondary=['plans',...management,'notifications','settings'];
 const rail=[...common,'plans','projects'];
 function more(){const m=modal('Разделы',`<nav class="more-menu">${secondary.map(navEntry).join('')}</nav>`);m.onclick=e=>{if(e.target.closest('a'))close()}}
 function render(){
  const w=ctx.workspace;if(!w&&!validKey(token))return;
  const deep=location.hash.match(/^#(plans|goals|kpis)\/([a-z0-9_-]{1,120})$/i);
  const route=location.hash.match(/^#projects(?:\/([a-z0-9_-]{1,120})(?:\/(gantt|stages|hist|card))?)?$/i);
- const key=route?'projects':deep?deep[1]:location.hash.slice(1);
+ const notice=location.hash.match(/^#(tasks|calendar)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
+ const key=notice?notice[1]:route?'projects':deep?deep[1]:location.hash.slice(1);
  if(key==='review'&&w?.planning) {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
  const next=key==='review'?'tasks':Object.hasOwn(names,key)?key:'overview';
  if(page!==next){window.scrollTo(0,0);page=next}
  document.title=names[page]+' · Плановик COO';
  shell.innerHTML=`<aside class="rail"><a class="brand" href="#overview"><img src="./static/favicon.svg" width="32" height="32" alt="">Плановик <b>COO</b></a>
  <nav aria-label="Работа">${rail.map(navEntry).join('')}<div class="rail-label">Управление</div>${management.map(navEntry).join('')}</nav>
- <div class="rail-bottom">${navEntry('settings')}</div></aside>
+ <div class="rail-bottom">${navEntry('notifications')}${navEntry('settings')}</div></aside>
  <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
  <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
  <div id="network" role="status" hidden></div>
@@ -158,6 +159,11 @@ function render(){
  if(['plans','goals','kpis'].includes(page))Roadmap.render(ctx,page.slice(0,-1));
  if(page==='team')team(w);
  if(page==='settings')settings();
+ if(page==='notifications')window.PlannerNotifications.render(ctx,notifyRequest);
+ if(notice){
+   history.replaceState(null,'',location.pathname+'#'+page);
+   if(page==='tasks')ctx.openTask(notice[2]);else Agenda.open(ctx,notice[2]);
+ }
  if(page==='history')historyView(ctx.el);
  if(deep){
    history.replaceState(null,'',location.pathname+'#'+page);
@@ -216,12 +222,45 @@ async function historyView(el){
  el.innerHTML=`<section class="pane"><header><h2>Последние изменения</h2></header>${rows.map(r=>`<div class="line-main"><time>${date(iso(r.at))} · ${time(r.at)}</time><div class="copy"><strong>${esc(r.title)}</strong><small>${esc(journalNames[r.action]||r.action)}${r.status?' · '+esc(({in_progress:'В работе',submitted:'На проверке',done:'Выполнена',assigned:'Новая',archived:'В архиве'})[r.status]||''):''}${r.reason?' · '+esc(r.reason):''}</small></div></div>`).join('')||'<p class="hint">Изменения появятся после первого сохранения.</p>'}</section>`}
  catch(e){el.textContent=e.message}
 }
+async function notifyRequest(action,data={}){
+ if(!validKey(token)||!ctx.workspace)throw connectionError();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),11500);
+ try{
+  const result=await fetch(API.replace('/coo-tasks/owner/planner','/coo-push/owner'),{
+    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    signal:controller.signal,headers:{'Content-Type':'application/json','X-COO-Owner-Token':token},
+    body:JSON.stringify({action,data})
+  });
+  if(!result.ok)throw connectionError();
+  return await result.json();
+ }finally{clearTimeout(timer)}
+}
+// A notification tap must not navigate away from a form in progress.
+let deferredNotice='';
+function visitNotice(route){
+ if(!/^#(?:overview|tasks|calendar|projects)(?:\/[0-9a-f-]{36})?$/.test(route))return;
+ if(dialog.open||$('#install-sheet')?.open||window.PlannerNotifications?.busy()||$('.ag-moving')||requestsInFlight){
+  deferredNotice=route;
+  toast('Завершите ввод, затем откройте уведомление.');
+  return;
+ }
+ if(location.hash===route)draw();else location.hash=route;
+}
+navigator.serviceWorker?.addEventListener?.('message',e=>{
+ if(e.data?.type==='COO_NOTICE'&&typeof e.data.route==='string')visitNotice(e.data.route);
+});
+function resumeNotice(){
+ if(!deferredNotice||dialog.open||$('#install-sheet')?.open||window.PlannerNotifications?.busy()||requestsInFlight||$('.ag-moving'))return;
+ const route=deferredNotice;deferredNotice='';visitNotice(route);
+}
+dialog.addEventListener('close',()=>setTimeout(resumeNotice,0));
+$('#install-sheet')?.addEventListener?.('close',resumeNotice);
 function settings(){
  ctx.el.innerHTML=`<div class="pane"><header><h2>Рабочее пространство</h2><span class="tag">На сервере</span></header>
  <div class="stack pad"><p>Все устройства работают с одной базой в Supabase. На телефоне, планшете и компьютере откройте одну и ту же личную ссылку.</p>
  <p>Плановик сохраняет изменения на сервере. Открытый список обновляется при возврате на вкладку и раз в минуту. Пока вы заполняете форму, автообновление приостановлено.</p>
  <p>Браузер запоминает ключ входа. На общем компьютере нажмите «Выйти» после работы.</p>
- <div class="wrap">${installApp}<button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
+ <div class="wrap"><a class="btn" href="#notifications">${icon('notifications')}Уведомления</a>${installApp}<button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
  <div class="pane"><header><h2>Перенос прежних данных</h2></header><div class="stack pad"><p>Добавьте записи из прежней версии планировщика. Перед переносом вы увидите состав копии. Существующие серверные записи сохранятся.</p>
  ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Перенести прежнюю локальную копию JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></div>`;
  $('#importfile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>11000000)throw Error();showImport(JSON.parse(await file.text()))}catch{toast('Проверьте размер и формат копии.')}}
@@ -318,7 +357,7 @@ function paintConnection(){
  }
 }
 function editing(){
- return document.hidden||dialog.open||$('#install-sheet')?.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
+ return document.hidden||dialog.open||window.PlannerNotifications?.busy()||$('#install-sheet')?.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
 }
 function pullChanges(force=false){
  if(busy||editing()||navigator.onLine===false||!validKey(token))return;
@@ -335,7 +374,7 @@ function firstPart(){
 }
 function needsPart(page,w){
  if(!w)return true;
- if(['team','history','settings'].includes(page))return false;
+ if(['team','history','settings','notifications'].includes(page))return false;
  return ['overview','calendar'].includes(page)?!w.events:!w.planning;
 }
 function withPlans(fn){
@@ -432,7 +471,7 @@ shell.addEventListener('click',async e=>{
  case 'person':editPerson(id);break;
  case 'old':showImport(oldCopy);break;
  case 'backup':button.disabled=true;await backup();break;
- case 'logout':++seq;forgetPending();revision='';canRetry=false;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
+ case 'logout':button.disabled=true;await window.PlannerNotifications?.disable(notifyRequest);++seq;forgetPending();revision='';canRetry=false;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
  }
  }catch(err){toast(err.message)}finally{button.disabled=false}
 });
@@ -443,7 +482,7 @@ window.addEventListener('offline',()=>{stale=true;paintConnection()});
 window.addEventListener('online',()=>pullChanges(true));
 window.addEventListener('pageshow',e=>{if(e.persisted)pullChanges(true)});
 dialog.addEventListener('close',()=>{if(stale||Date.now()-lastSync>15000)pullChanges()});
-setInterval(()=>pullChanges(true),60000);
+setInterval(()=>{resumeNotice();return pullChanges(true)},60000);
 if(!handleLink()){
  token=readPending();
  if(!token)try{token=localStorage.getItem(ACCESS)||''}catch{}
