@@ -35,7 +35,7 @@ async function api(action,data={}){
  finally{clearTimeout(timer)}
 }
 const ctx={esc,date,toast,modal,close,api,workspace:null,get today(){return iso(Date.now())},
- openTask:id=>Worklist.open(ctx,id),newTask:plan=>Worklist.open(ctx,null,plan),
+ openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>Worklist.create(ctx,plan,item),
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
    const result=await api(action,data);
@@ -75,13 +75,15 @@ function overview(w){
  const c=w.counts, now=Date.now();
  const stats=[['active','Активные'],['today','На '+date(ctx.today).slice(0,5)],['overdue','Просрочено'],['submitted','Проверить']];
  const events=w.events.filter(e=>new Date(e.ends_at)>now).map(e=>({id:e.id,kind:'event',title:e.title,day:iso(e.starts_at),clock:time(e.starts_at),meta:time(e.starts_at)+'–'+time(e.ends_at)+' МСК'+(e.status==='tentative'?' · Предварительно':'')}));
- const follows=w.followups.map(f=>({day:f.date,kind:f.kind,title:f.title,id:f.assignment_id,meta:f.assignee_display+' · '+(f.kind==='control'?'Контроль':'Срок выполнения')}));
+ const deadlines=new Set(w.followups.filter(f=>f.kind==='deadline').map(f=>f.assignment_id));
+ const followText=f=>f.kind==='deadline'?'Срок выполнения':deadlines.has(f.assignment_id)||f.assignee_display==='Я'?'Контроль':'Согласовать срок';
+ const follows=w.followups.map(f=>({day:f.date,kind:f.kind,title:f.title,id:f.assignment_id,meta:f.assignee_display+' · '+followText(f)}));
  const timeline=[...events,...follows].sort((a,b)=>a.day.localeCompare(b.day)||(a.clock||'').localeCompare(b.clock||''));
  const rows=timeline.filter(x=>x.day>=ctx.today).slice(0,5);
  const late=timeline.filter(x=>x.day<ctx.today).slice(0,3);
  const reviews=w.review.map(t=>({day:iso(t.submitted_at||t.updated_at),title:t.title,id:t.id,meta:t.assignee_display+' · На проверке',kind:'review'}));
  const openRow=x=>`<div class="line"><button class="line-main" data-do="${x.kind==='event'?'event':'task'}" data-id="${x.id}">
- <span class="stamp ${x.kind} ${x.day<ctx.today&&x.kind!=='review'?'risk':''}">${shortDate(x.day)}</span>
+ <span class="stamp ${x.kind} ${x.day<ctx.today&&x.kind!=='review'?'risk':''}">${shortDate(x.day)}<small>${esc(x.day.slice(0,4))}</small></span>
  <span class="copy"><strong>${esc(x.title)}</strong><small>${esc(x.meta)}</small></span>${icon('right')}</button>
  ${x.kind==='control'&&x.meta.indexOf('Я ·')!==0?`<button data-do="share" data-id="${x.id}" aria-label="Поделиться задачей" title="Поделиться задачей" class="ic share">${icon('link')}</button>`:''}</div>`;
  const plans=w.planning.filter(x=>x.kind==='plan'&&x.status!=='closed').sort((a,b)=>a.period_end.localeCompare(b.period_end));
@@ -96,7 +98,7 @@ function overview(w){
  ${block('Ближайшие даты','calendar',rows.map(openRow).join('')||'<p class="hint">Нет предстоящих встреч и сроков.</p>')}
  ${w.assignments.some(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted')?block('Без срока','tasks',w.assignments.filter(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted').slice(0,3).map(t=>`<button class="line-main" data-do="task" data-id="${t.id}"><span class="copy"><strong>${esc(t.title)}</strong><small>${esc(t.assignee_display)}</small></span>${icon('right')}</button>`).join('')):''}
  </div><div>
- ${block('Планы в работе','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
+ ${block('Планы по периодам','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
  ${kpis.length?block('Стоимость сделки с КП','kpis',kpis.slice(0,4).map(k=>`<button class="line-main" data-do="entry" data-id="${esc(k.id)}"><span class="copy"><strong>${esc(k.title.replace(/ — сделки с КП$/,''))}</strong><small>${k.planned_quotes==null?'Определить план КП':esc(k.actual_quotes??'—')+' из '+esc(k.planned_quotes)+' КП'}${k.budget==null?' · Указать бюджет':''}</small></span><span class="kprice"><b>${k.cost_limit==null?'—':Number(k.cost_limit).toLocaleString('ru-RU')+' ₽'}</b><small>Ориентир</small></span></button>`).join('')):''}
  </div></div>`;
 }

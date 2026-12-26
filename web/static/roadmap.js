@@ -176,14 +176,14 @@
       <p>${help.kpi} Экономия равна разнице между нормативом на фактическое количество сделок и расходами, если она положительная.</p>
       ${r.direction==='cabins'?'<p>Премия составляет 10% экономии при выполнении утверждённого плана по количеству и подтверждении качества КП. Итог фиксируется при закрытии месяца после проверки факта.</p>':''}</details>`;
   }
-  function description(ctx,r) {
+  function description(ctx,r,canDelegate=false) {
     const parent=byId(ctx,r.parent_id);
     return `<div class="rm-desc">
       <h3>${e(r.title)}</h3><div class="rm-meta">${rowMeta(r)}</div>
       ${parent?`<button class="rm-parent" data-id="${e(parent.id)}" type="button">↑ ${kinds[parent.kind]} · ${e(parent.title)}</button>`:''}
       ${r.kind==='kpi'?metrics(r):''}
       ${para('Ожидаемый результат',r.outcome)}${para('Как проверить',r.measure)}
-      ${r.items?.length?`<ol>${r.items.map(x=>`<li><strong>${e(typeof x==='string'?x:x?.title)}</strong>${x?.expected_result?`<p>${e(x.expected_result)}</p>`:''}</li>`).join('')}</ol>`:''}
+      ${r.items?.length?`<ol>${r.items.map((x,i)=>`<li><strong>${e(typeof x==='string'?x:x?.title)}</strong>${canDelegate?` <button type="button" class="rm-parent" data-rm="delegate" data-item="${i}">＋ В задачу</button>`:''}${x?.expected_result?`<p>${e(x.expected_result)}</p>`:''}</li>`).join('')}</ol>`:''}
       ${para('Полномочия и условия',r.authority)}
     </div>`;
   }
@@ -198,13 +198,13 @@
     const canClose=current==='approved'&&!proposal&&r.period_end<ctx.today&&(!kpi||r.fact_verified&&r.actual_quotes!=null&&r.actual_cost!=null);
     const box=ctx.modal(kinds[r.kind],`<section class="rm-dialog">
       <div class="rm-heading">${status(r)}<span>${horizons[horizon(r)]}</span></div>
-      ${description(ctx,r)}
+      ${description(ctx,r,r.kind==='plan'&&!closed)}
       ${proposal?`<div class="rm-proposal"><strong>Предложенные изменения</strong>
         <p>До утверждения действуют прежние условия.</p>${para('Основание',r.proposal.reason)}
         ${description(ctx,{...r.proposal,kind:r.kind})}</div>`:''}
       ${r.kind==='plan'?`<div class="rm-taskbar">
-        ${button('tasks','Задачи · '+fmt(r.statistics?.done||0)+' / '+fmt(r.statistics?.total||0))}
-        ${!closed?button('task','＋ Задача'):''}</div>`:''}
+        ${r.statistics?.total?button('tasks','Задачи · '+fmt(r.statistics.done||0)+' / '+fmt(r.statistics.total)):''}
+        ${!closed?button('task','＋ Добавить задачу'):''}</div>`:''}
       ${kids.length?`<div class="rm-children"><strong>Связанные планы и показатели</strong>
         ${kids.map(child=>`<button type="button" class="rm-child" data-id="${e(child.id)}"><span>${e(child.title)}<small>${period(child)}</small></span><b>›</b></button>`).join('')}</div>`:''}
       ${!kpi&&!closed?`<div class="rm-taskbar">${button('child','＋ План на период')}${button('metric','＋ Показатель')}</div>`:''}
@@ -224,6 +224,7 @@
         case 'edit':return edit(ctx,r.kind,r);
         case 'tasks':ctx.close();return ctx.listTasks('all',id);
         case 'task':ctx.close();return ctx.newTask(id);
+        case 'delegate':ctx.close();return ctx.newTask(id,r.items[Number(b.dataset.item)]);
         case 'child':return create(ctx,'plan',id);
         case 'metric':return create(ctx,'kpi',id);
         case 'reject':case 'approve':case 'close':return confirmAction(ctx,r,b.dataset.rm);

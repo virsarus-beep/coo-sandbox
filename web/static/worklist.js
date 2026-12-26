@@ -376,20 +376,28 @@
     if(count>100)throw Error('В одной задаче может быть до 100 пунктов.');
     return sections;
   }
-  function edit(ctx,t,planId,datesOnly=false) {
+  function fromPlan(item) {
+    if(!item)return {};
+    const name=String(typeof item==='string'?item:item.title||'').trim();
+    const result=String(item.expected_result||'').trim();
+    return {title:name.slice(0,200),purpose:[name.length>200?name:'',result].filter(Boolean).join('\n'),
+      sections:[{title:'Чек-лист',items:[{text:name}]}]};
+  }
+  function edit(ctx,t,planId,datesOnly=false,item) {
+    const draft=fromPlan(item);
     const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
-    const sections=t?.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
+    const sections=t?.sections||draft.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
     const locked=!!(t?.started_at||completed.size||t?.status==='in_progress');
     const box=modal(ctx,datesOnly?'Срок и контроль':t?'Изменить задачу':'Новая задача',`
       <form class="wl-form">
       ${!datesOnly?`
-        <label class="wl-f">Задача<input maxlength="200" name="title" value="${esc(t?.title)}" required placeholder="Какой результат нужен?"></label>
+        <label class="wl-f">Задача<input maxlength="200" name="title" value="${esc(t?.title??draft.title)}" required placeholder="Какой результат нужен?"></label>
         <div class="wl-pair">
           <label class="wl-f">Исполнитель<select name="assignee_display" ${locked?'disabled':''}>${options(assignees(ctx,current).map(n=>[n,n]),current)}</select></label>
           <label class="wl-f">План<select name="plan_id">${options([['','Без плана'],...plans(ctx,plan)],plan)}</select></label>
         </div>
         <p data-transfer class="wl-note" hidden>После смены исполнителя прежняя ссылка перестанет работать. Передайте новую ссылку назначенному сотруднику.</p>
-        <label class="wl-f">Ожидаемый результат<textarea rows="3" maxlength="4000" required name="purpose" placeholder="Что передать на проверку и как вы это оцените">${esc(t?.purpose)}</textarea></label>`:`<strong>${esc(t.title)}</strong><p class="wl-note">${esc(t.assignee_display)}</p>`}
+        <label class="wl-f">Ожидаемый результат<textarea rows="3" maxlength="4000" required name="purpose" placeholder="Что передать на проверку и как вы это оцените">${esc(t?.purpose??draft.purpose)}</textarea></label>`:`<strong>${esc(t.title)}</strong><p class="wl-note">${esc(t.assignee_display)}</p>`}
       <div class="wl-pair">
         <label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>
         <label class="wl-f">Дата контроля<input type="date" name="followup_date" value="${esc(t?.followup_date)}"></label>
@@ -465,6 +473,6 @@
       showError(box,error);
     }
   }
-  root.Worklist={render,open,filter};
-  if(typeof module!=='undefined'&&module.exports)module.exports={shareMessage,compileSections,row,pageHtml,filter,render};
+  root.Worklist={render,open,filter,create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
+  if(typeof module!=='undefined'&&module.exports)module.exports={fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
 })(globalThis);
