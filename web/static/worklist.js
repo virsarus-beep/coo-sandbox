@@ -102,27 +102,36 @@
       if(!current)return;
       if(current.offsetLeft<tabs.scrollLeft || current.offsetLeft+current.offsetWidth>tabs.scrollLeft+tabs.clientWidth) tabs.scrollLeft=Math.max(0,current.offsetLeft-16);
     };
-    async function refresh(scroll=false) {
-      clearTimeout(searchTimer);
-      const ticket=++requestNo;
+    let rendered='',pending=false;
+    ctx.refreshTasks=()=>panel.isConnected&&!pending&&!ctx.editing?.()?refresh(false,true):undefined;
+    async function refresh(scroll=false,background=false) {
+      if(!background)clearTimeout(searchTimer);
+      const ticket=++requestNo;pending=false;
       if (state.from && state.to && state.from>state.to) { results.setAttribute('aria-busy','false');results.innerHTML='<div class="wl-empty">Начальная дата позже конечной. Проверьте период.</div>';return; }
-      results.setAttribute('aria-busy','true');
-      results.innerHTML='<div class="wl-empty">Загружаем задачи…</div>';
+      pending=true;
+      if(!background){
+        results.setAttribute('aria-busy','true');
+        results.innerHTML='<div class="wl-empty">Загружаем задачи…</div>';
+      }
       try {
         const data = await ctx.api('task.list',{...state,q:state.q.trim()});
-        if(ticket!==requestNo||!panel.isConnected)return;
+        if(ticket!==requestNo||!panel.isConnected||background&&ctx.editing?.())return;
         if(!Array.isArray(data.rows)||!Number.isInteger(data.total))throw Error('Не удалось получить список задач.');
         const pages=Math.max(1,Math.ceil(data.total/state.limit));
-        if(state.page>pages){state.page=pages;return refresh(scroll);}
+        if(state.page>pages){state.page=pages;return refresh(scroll,background);}
+        const key=JSON.stringify([ctx.today,state.page,state.filter,data]);
+        if(background&&rendered===key)return;
+        rendered=key;
         tabs.innerHTML=countsHtml(ctx,data.counts);activeTab();
         results.innerHTML=pageHtml(ctx,data);
         if(scroll)panel.scrollIntoView({block:'start'});
       } catch(error) {
+        if(background&&ticket===requestNo&&panel.isConnected)throw error;
         if(ticket===requestNo) results.innerHTML=`<div class="wl-empty">${esc(error.message)}<button class="btn" data-reload>Повторить</button></div>`;
-      } finally { if(ticket===requestNo)results.setAttribute('aria-busy','false'); }
+      } finally { if(ticket===requestNo){pending=false;results.setAttribute('aria-busy','false');} }
     }
     panel.querySelector('input[type="search"]').addEventListener('input',e=>{
-      state.q=e.target.value;state.page=1;++requestNo;
+      state.q=e.target.value;state.page=1;++requestNo;pending=true;
       clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(panel.isConnected)refresh();},250);
     });
     panel.addEventListener('change',e=>{

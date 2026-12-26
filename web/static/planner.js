@@ -11,7 +11,7 @@ const shortDate=d=>new Date(d+'T12:00Z').toLocaleDateString('ru-RU',{day:'numeri
 const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',settings:'Данные и доступ'};
 const paths={overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
-let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0;
+let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
 function toast(message){clearTimeout(toastTimer);toastBox.textContent=message;toastBox.hidden=false;(dialog.open?dialog:document.body).append(toastBox);toastTimer=setTimeout(()=>toastBox.hidden=true,4200)}
 function close(){if(dialog.open)dialog.close();document.body.append(toastBox);dialog.replaceChildren()}
 function modal(title,markup){
@@ -34,7 +34,7 @@ async function api(action,data={}){
  }catch(e){if(e.code&&typeof e.code==='string')throw e;throw Error('Соединение прервано. Проверьте состояние записи перед повтором.')}
  finally{clearTimeout(timer)}
 }
-const ctx={esc,date,toast,modal,close,api,workspace:null,get today(){return iso(Date.now())},
+const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){return iso(Date.now())},
  openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>Worklist.create(ctx,plan,item),
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
@@ -57,12 +57,14 @@ function render(){
  <nav aria-label="Работа">${primary.map(navEntry).join('')}<div class="rail-label">Управление</div>${secondary.slice(0,-1).map(navEntry).join('')}</nav>
  <div class="rail-bottom">${navEntry('settings')}</div></aside>
  <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
- <div class="top-actions"><time>${date(ctx.today)}</time><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
+ <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
  <div id="network" role="status" hidden></div>
  ${oldCopy&&page==='overview'?'<button class="legacy" data-do="old">На этом устройстве есть прежняя копия. Проверить перенос →</button>':''}
  <main id="canvas"></main></div>
  <nav class="dock" aria-label="Основная навигация">${primary.map(navEntry).join('')}<button class="pn ${secondary.includes(page)?'chosen':''}" data-do="more">${icon('more')}<span>Ещё</span></button></nav>`;
+ paintConnection();
  ctx.el=$('#canvas');
+ ctx.refreshTasks=null;
  if(page==='overview')overview(w);
  if(page==='calendar')Agenda.render(ctx);
  if(page==='tasks')Worklist.render(ctx);
@@ -123,8 +125,9 @@ async function historyView(el){
 }
 function settings(){
  ctx.el.innerHTML=`<div class="pane"><header><h2>Рабочее пространство</h2><span class="tag">На сервере</span></header>
- <div class="stack pad"><p>Задачи, планы, встречи и отчёты хранятся в общей базе планировщика. На другом устройстве войдите по своей личной ссылке.</p>
- <p>В браузере сохраняется ключ доступа. На чужом устройстве нажмите «Выйти» после работы.</p>
+ <div class="stack pad"><p>Все устройства работают с одной базой в Supabase. На телефоне, планшете и компьютере откройте одну и ту же личную ссылку.</p>
+ <p>Плановик сохраняет изменения на сервере. Открытый список обновляется при возврате на вкладку и раз в минуту. Пока вы заполняете форму, автообновление приостановлено.</p>
+ <p>Браузер запоминает ключ входа. На общем компьютере нажмите «Выйти» после работы.</p>
  <div class="wrap"><button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
  <div class="pane"><header><h2>Перенос прежних данных</h2></header><div class="stack pad"><p>Добавьте записи из прежней версии планировщика. Перед переносом вы увидите состав копии. Существующие серверные записи сохранятся.</p>
  ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Перенести прежнюю локальную копию JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></div>`;
@@ -158,22 +161,45 @@ function landing(message){
  shell.innerHTML=`<div class="start"><img width="48" height="48" src="./static/favicon.svg" alt=""><h1>Плановик COO</h1><p>${esc(message)}</p>${token?'<button class="btn primary" data-do="refresh">Обновить</button>':''}<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn">Открыть</button></form></div>`;
  $('#enter').onsubmit=e=>{e.preventDefault();const key=e.target.querySelector('input').value.trim().match(/#workspace=([a-f0-9]{64})$/);if(!key)return toast('Вставьте личную ссылку целиком.');token=key[1];sync(true)}
 }
-async function sync(feedback){
- const mine=++seq;
+function paintConnection(){
+ const link=$('#sync-state'),notice=$('#network');
+ if(!link||!notice)return;
+ const down=navigator.onLine===false;
+ link.textContent=down?'Нет сети':stale?'Нет связи':'Общая база · '+time(lastSync);
+ link.title='Последний ответ сервера '+date(iso(lastSync))+' в '+time(lastSync)+' МСК. Данные и доступ';
+ link.classList.toggle('warn',stale||down);
+ notice.hidden=!down&&!stale;
+ notice.textContent=notice.hidden?'':'Нет связи с сервером. Показаны данные за '+date(iso(lastSync))+' на '+time(lastSync)+' МСК. Проверьте соединение и обновите данные.';
+}
+function editing(){
+ return document.hidden||dialog.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
+}
+function pullChanges(force=false){
+ if(!ctx.workspace||busy||editing()||navigator.onLine===false)return;
+ if(!force&&!stale&&Date.now()-lastSync<1500)return;
+ return sync(false,true);
+}
+async function sync(feedback,background=false){
+ const mine=++seq;busy=true;
  const control=$('[data-do="refresh"]');if(control)control.disabled=true;
  try{
-  const {workspace}=await api('home');if(mine!==seq)return;
-  ctx.workspace=workspace;lastSync=Date.now();
-  try{localStorage.setItem(ACCESS,token)}catch{}
+  const {workspace}=await api('home');if(mine!==seq||background&&editing())return;
+  const unchanged=background&&iso(lastSync)===ctx.today&&JSON.stringify(ctx.workspace)===JSON.stringify(workspace);
+  if(unchanged&&page==='tasks'&&ctx.refreshTasks)await ctx.refreshTasks();
+  if(mine!==seq||background&&editing())return;
+  ctx.workspace=workspace;lastSync=Date.now();stale=false;
+  if(!background){try{localStorage.setItem(ACCESS,token)}catch{}}
   if(initial){initial=false;await checkOld()}
   if(mine!==seq)return;
-  render();if(feedback)toast('Данные обновлены');
+  if(!unchanged)render();
+  else paintConnection();
+  if(feedback)toast('Данные обновлены');
  }catch(e){
   if(mine!==seq)return;
   if(e.code==='forbidden'){ctx.workspace=null;close();landing(e.message)}
   else if(!ctx.workspace||!$('#network'))landing('Не удалось загрузить планировщик. Проверьте соединение и обновите данные.');
-  else {$('#network').hidden=false;$('#network').textContent='Не удалось обновить список. Показаны данные последней загрузки.'}
- }finally{if(control)control.disabled=false}
+  else {stale=true;paintConnection()}
+ }finally{if(mine===seq)busy=false;if(control)control.disabled=false}
 }
 function handleLink(){
  const hash=location.hash;if(!hash.startsWith('#workspace='))return false;
@@ -203,8 +229,13 @@ shell.addEventListener('click',async e=>{
  }catch(err){toast(err.message)}finally{button.disabled=false}
 });
 window.addEventListener('hashchange',()=>{close();if(!handleLink())render()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ctx.workspace&&!dialog.open&&Date.now()-lastSync>45000)sync(false)});
-window.addEventListener('online',()=>{if(ctx.workspace&&!dialog.open)sync(false)});
+document.addEventListener('visibilitychange',()=>pullChanges());
+window.addEventListener('focus',()=>pullChanges());
+window.addEventListener('offline',()=>{stale=true;paintConnection()});
+window.addEventListener('online',()=>pullChanges(true));
+window.addEventListener('pageshow',e=>{if(e.persisted)pullChanges(true)});
+dialog.addEventListener('close',()=>{if(stale||Date.now()-lastSync>15000)pullChanges()});
+setInterval(()=>pullChanges(),60000);
 if(!handleLink()){
  try{token=localStorage.getItem(ACCESS)||''}catch{}
  if(/^[a-f0-9]{64}$/.test(token))sync(false);else landing('Войдите по личной ссылке, чтобы увидеть свои планы и задачи.');
