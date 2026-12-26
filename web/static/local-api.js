@@ -103,7 +103,7 @@
   function normalizeData(input, {localMode = false} = {}) {
     object(input, 'Набор данных');const out = {};
     for (const key of COLLECTIONS) {const rows = input[key] ?? [];if (!Array.isArray(rows) || rows.length > 20000) fail(`Раздел «${key}» имеет неверный формат или слишком велик.`);out[key] = rows;}
-    out.users = out.users.map(u => ({id: id(u.id), name: text(u.name, 'Имя', 120, 1), email: email(u.email), role: enumValue(u.role, ['manager', 'employee'], 'Роль'), active: bool(u.active ?? true, 'Доступ') ? 1 : 0, created_at: u.created_at || timestamp()}));
+    out.users = out.users.map(u => ({id: id(u.id), name: text(u.name, 'Имя', 120, 1), position: text(u.position ?? '', 'Должность', 300), email: email(u.email), role: enumValue(u.role, ['manager', 'employee'], 'Роль'), active: bool(u.active ?? true, 'Доступ') ? 1 : 0, created_at: u.created_at || timestamp()}));
     if (!out.users.some(u => u.role === 'manager' && u.active)) fail('В рабочем пространстве должен быть активный руководитель.');
     if (new Set(out.users.map(u => u.email)).size !== out.users.length) fail('Почта сотрудников не должна повторяться.');
     const versions = row => ({version: id(row.version ?? 1, 'Версия'), created_at: isoTimestamp(row.created_at || timestamp()), updated_at: isoTimestamp(row.updated_at || row.created_at || timestamp())});
@@ -192,6 +192,59 @@
     function record(action, entity_type, entity_id, detail = '') {const user = actor();data.audit.push({id: nextId('audit'), actor_id: user.id, actor_name: user.name, action, entity_type, entity_id, detail: typeof detail === 'string' ? detail : JSON.stringify(detail), created_at: timestamp()});}
     function addTask(plan, fields) {const item = {id: nextId('tasks'), plan_id: plan.id, assignee_id: plan.assignee_id, ...fields, status: 'planned', version: 1, review_note: '', created_at: timestamp(), updated_at: timestamp()};delete item.latest_report;data.tasks.push(item);return item;}
     function kpiOutput(k) {return {...clone(k), calculation: calculateKpi(k)};}
+    const normalizedPersonText = value => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru');
+    function assigneePeople(payload) {
+      object(payload, 'Список ответственных');
+      if (payload.schema_version !== 1 || payload.type !== 'coo-assignees') fail('Нужен файл списка ответственных поддерживаемой версии.');
+      if (!Array.isArray(payload.people) || !payload.people.length || payload.people.length > 200) fail('В списке должно быть от 1 до 200 ответственных.');
+      return payload.people.map(person => {
+        object(person, 'Ответственный');
+        return {name: text(person.name, 'Имя', 120, 1).replace(/\s+/g, ' '), position: text(person.position ?? '', 'Должность', 300).replace(/\s+/g, ' ')};
+      });
+    }
+    function previewAssignees(payload) {
+      requireManager();
+      const people = assigneePeople(payload), result = {total: people.length, additions: [], matches: [], conflicts: [], can_import: true};
+      const seen = new Map();
+      for (const person of people) {
+        const name = normalizedPersonText(person.name), position = normalizedPersonText(person.position);
+        const earlier = seen.get(name);
+        if (earlier) {
+          if (earlier.position === position) result.matches.push({...person, id: earlier.id ?? null, source: 'file'});
+          else result.conflicts.push({...person, reason: 'В файле для одного имени указаны разные должности.', existing: [{name: earlier.name, position: earlier.originalPosition}]});
+          continue;
+        }
+        const existing = data.users.filter(user => normalizedPersonText(user.name) === name);
+        seen.set(name, {name: person.name, position, originalPosition: person.position, id: existing.length === 1 ? existing[0].id : null});
+        if (!existing.length) {result.additions.push(person);continue;}
+        const publicExisting = existing.map(user => ({id: user.id, name: user.name, position: user.position || '', active: user.active}));
+        if (existing.length === 1 && existing[0].active && normalizedPersonText(existing[0].position || '') === position) {
+          result.matches.push({...person, id: existing[0].id, source: 'workspace'});continue;
+        }
+        const reason = existing.length > 1 ? 'В списке уже есть несколько записей с этим именем.' : !existing[0].active ? 'Запись с этим именем отключена. Она не будет восстановлена автоматически.' : 'Имя совпадает, но должность отличается. Существующая запись не будет изменена.';
+        result.conflicts.push({...person, reason, existing: publicExisting});
+      }
+      result.can_import = result.conflicts.length === 0;
+      return clone(result);
+    }
+    function newLocalEmail(userId) {
+      let suffix = 0, address = `employee-${userId}@workspace.invalid`;
+      while (data.users.some(user => user.email === address)) address = `employee-${userId}-${++suffix}@workspace.invalid`;
+      return address;
+    }
+    function importAssignees(payload) {
+      const preview = previewAssignees(payload);
+      if (!preview.can_import) fail('В списке есть совпадающие имена с разными данными. Уточните список перед загрузкой; текущие записи не изменены.', 409);
+      if (!preview.additions.length) return {added: [], matched: preview.matches, added_count: 0, matched_count: preview.matches.length};
+      return transaction(() => {
+        const added = preview.additions.map(person => {
+          const userId = nextId('users');
+          const user = {id: userId, name: person.name, position: person.position, email: newLocalEmail(userId), role: 'employee', active: 1, created_at: timestamp()};
+          data.users.push(user);record('Добавлен ответственный', 'user', user.id, {name: user.name, position: user.position});return clone(user);
+        });
+        return {added, matched: preview.matches, added_count: added.length, matched_count: preview.matches.length};
+      });
+    }
     function bootstrap() {
       const user = actor(), isManager = user.role === 'manager';
       const plans = data.plans.filter(p => isManager || (p.assignee_id === user.id && ['approved', 'closed'].includes(p.status))).map(p => {
@@ -229,6 +282,8 @@
         fail('Раздел не найден.', 404);
       }
       object(payload);
+      if (method === 'POST' && pathname === '/assignees/preview') return previewAssignees(payload);
+      if (method === 'POST' && pathname === '/assignees/import') return importAssignees(payload);
       if (pathname === '/auth/login' || pathname === '/auth/accept-invite') fail('В личном рабочем пространстве вход по паролю не настроен.');
       if (pathname === '/auth/logout') return {ok: true, demo_mode: !localMode, local_mode: localMode};
       return transaction(() => {
@@ -306,7 +361,7 @@
         }
         if (method === 'POST' && pathname === '/invites') {
           requireManager();const name = text(payload.name, 'Имя', 120, 1), address = localMode && (payload.email == null || payload.email === '') ? `employee-${data.next_ids.users}@workspace.invalid` : email(payload.email);if (data.users.some(u => u.email === address)) fail('Сотрудник с этой почтой уже существует.', 409);
-          const user = {id: nextId('users'), name, email: address, role: 'employee', active: 1, created_at: timestamp()};data.users.push(user);record('Добавлен сотрудник', 'user', user.id, name);
+          const user = {id: nextId('users'), name, position: text(payload.position ?? '', 'Должность', 300), email: address, role: 'employee', active: 1, created_at: timestamp()};data.users.push(user);record('Добавлен сотрудник', 'user', user.id, name);
           return {user: clone(user), invite_url: '', expires_at: null, demo_only: !localMode, local_only: localMode, notice: 'Создана запись сотрудника для назначения планов и контроля результатов. Ссылка для входа с другого устройства появится после подключения общей базы и отдельных учётных записей.'};
         }
         if (method === 'POST' && (match = pathname.match(/^\/users\/(\d+)\/disable$/))) {requireManager();const user = row('users', match[1]);if (user.role === 'manager') fail('Руководителя рабочего пространства отключить нельзя.', 403);user.active = 0;record('Доступ сотрудника отключён', 'user', user.id, user.name);return {ok: true};}
@@ -321,6 +376,8 @@
       request,
       getData: bootstrap,
       exportData: snapshot,
+      previewAssignees,
+      importAssignees,
       hasLegacyData() {return Boolean(legacyRaw());},
       exportLegacyData() {
         const raw = legacyRaw();if (!raw) fail('Прежняя сохранённая копия не найдена.');

@@ -31,6 +31,7 @@ const localMode = () => window.COO_LOCAL_MODE === true;
 const demoMode = () => window.COO_DEMO_MODE === true;
 const browserMode = () => localMode() || demoMode();
 const browserApi = () => localMode() ? window.COO_LOCAL_API : window.COO_DEMO_API;
+const navLabel = (id,label) => browserMode()&&id==='team'?'Ответственные':label;
 const manager = () => state.user?.role === 'manager';
 const byId = (kind,id) => (state.data?.[kind] || []).find(x => String(x.id) === String(id));
 const userName = id => byId('users',id)?.name || (String(id) === String(state.user?.id) ? state.user.name : 'Сотрудник');
@@ -130,6 +131,7 @@ async function init(){
         if(!window.COO_LOCAL_API)window.COO_LOCAL_API=window.createLocalApi({initialData:window.COO_INITIAL_DATA,storageKey:'daya-coo-workspace-v1'});
       }else if(!window.COO_DEMO_API)window.COO_DEMO_API=window.createDemoApi({initialData:window.COO_DEMO_DATA,storageKey:'daya-coo-demo-v1'});
       await loadData();
+      if(localMode())await openPeopleImport(location.hash);
     }catch(error){$('#app').innerHTML=`<main class="offline-state"><div class="brand-mark">D<span>AYA</span></div><h2>Не удалось открыть рабочее пространство</h2><p>${esc(error.message)}</p><p>Проверьте, разрешено ли этому сайту сохранять данные в браузере. Сохранённые записи не удалены.</p>${button('Повторить','retry','','primary','refresh')}</main>`;}
     return;
   }
@@ -142,8 +144,9 @@ function allowedViews(){return NAV.filter(([id])=>manager()||!['goals','review',
 function currentView(){const hash=location.hash.slice(1);return allowedViews().some(([id])=>id===hash)?hash:(location.pathname==='/my'?'tasks':'overview');}
 function storageToolbar(){
   const unavailable=(state.data.local_storage||state.data.demo_storage)==='unavailable';
-  return `<section class="storage-toolbar ${unavailable?'storage-unavailable':''}" aria-label="Хранение рабочего пространства"><span class="storage-label">${icon(unavailable?'alert':'shield')}<span>${unavailable?'Сохранение недоступно':'Данные в этом браузере'}</span></span><div class="storage-actions">${smallButton('Сохранить копию','local-export','','quiet','doc')}<details class="storage-menu"><summary class="btn btn-quiet btn-small" aria-label="Действия с данными">${icon('menu')}<span>Данные</span></summary><div class="storage-popover">${smallButton('Загрузить копию','local-import','','quiet')}${smallButton('О хранении данных','local-about','','quiet','info')}</div></details></div></section>`;
+  return `<details class="storage-menu ${unavailable?'storage-unavailable':''}"><summary class="btn btn-quiet btn-small" aria-label="Действия с данными">${icon(unavailable?'alert':'doc')}<span>Данные</span></summary><div class="storage-popover"><p class="storage-location">${unavailable?'Сохранение недоступно. Разрешите браузеру хранить данные.':'Данные хранятся в этом браузере.'}</p>${smallButton('Сохранить копию','local-export','','quiet','doc')}${smallButton('Загрузить копию','local-import','','quiet')}${smallButton('О хранении данных','local-about','','quiet','info')}</div></details>`;
 }
+
 function storageAbout(){
   const legacy=Boolean(browserApi()?.hasLegacyData?.());
   modal('О хранении данных',`<div class="storage-information"><section><h3>Личное рабочее пространство</h3><p>Планы, задачи, показатели и история сохраняются в этом браузере на этом устройстве. GitHub предоставляет ссылку на приложение, но не хранит ваши рабочие записи.</p></section><section><h3>Копия для сохранности и переноса</h3><p>«Сохранить копию» выгружает все записи в JSON-файл. Сохраните его перед сменой устройства или очисткой данных браузера. «Загрузить копию» заменяет текущие записи данными из файла.</p></section><section><h3>Работа с сотрудниками</h3><p>Вы добавляете сотрудников, назначаете планы и фиксируете результаты. Просмотр их задач — фильтр в вашем рабочем пространстве. Для личного доступа сотрудников и совместной работы потребуется общая база с учётными записями.</p></section><section><h3>Переход на свой домен</h3><p>Перед переносом сохраните свежую копию. В ней будут планы, результаты, показатели и история. Другой адрес открывает отдельное хранилище; перенос данных выполняется через копию.</p></section>${legacy?`<section class="muted-block"><h3>Есть записи прежней версии</h3><p>Они сохранены отдельно. Можно выгрузить прежнюю копию, не меняя текущее рабочее пространство.</p>${smallButton('Сохранить прежнюю копию','local-export-legacy','','secondary','doc')}</section>`:''}</div>`,{eyebrow:'Ваши рабочие данные',actions:`${button('Сохранить копию','local-export','','secondary','doc')}${button('Понятно','close-modal','','primary')}`});
@@ -169,6 +172,28 @@ function importLocal(){
     }catch(error){toast(error instanceof SyntaxError?'В файле нет корректной JSON-копии приложения.':error.message,true);}
   });input.click();
 }
+async function openPeopleImport(hash=location.hash){
+  if(!localMode()||!String(hash).startsWith('#people='))return false;
+  const encoded=String(hash).slice(8);
+  history.replaceState(null,'',`${location.pathname}${location.search}#team`);
+  renderApp();
+  try{
+    if(!encoded||encoded.length>65536)throw new Error('Ссылка со списком ответственных пуста или слишком длинная.');
+    if(!/^[A-Za-z0-9_-]+={0,2}$/.test(encoded))throw new Error('Не удалось прочитать список. Проверьте ссылку.');
+    let payload;
+    try{
+      const base64=encoded.replace(/-/g,'+').replace(/_/g,'/');
+      const bytes=Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length/4)*4,'=')),char=>char.charCodeAt(0));
+      payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    }catch{throw new Error('Не удалось прочитать список. Проверьте ссылку.');}
+    const preview=await api('/assignees/preview',{method:'POST',body:payload});
+    const additions=preview.additions||[],matches=preview.matches||[],conflicts=preview.conflicts||[];
+    const rows=[...additions.map(p=>({...p,label:'Будет добавлен'})),...matches.map(p=>({...p,label:'Уже есть'})),...conflicts.map(p=>({...p,label:'Требует уточнения'}))];
+    const content=`<p class="people-import-summary">${additions.length?`Новых: ${additions.length}. `:''}${matches.length?`Уже в списке: ${matches.length}. `:''}${conflicts.length?'Есть различия в должностях. Добавление остановлено до уточнения списка.':'Планы, задачи и результаты сохранятся.'}</p><div class="people-preview-list">${rows.map(p=>`<article><div class="people-preview-title"><strong>${esc(p.name)}</strong><small>${esc(p.label)}</small></div>${p.position?`<p>${esc(p.position)}</p>`:''}${p.reason?`<p class="danger-text">${esc(p.reason)}</p>`:''}${p.existing?.length?`<p class="muted">В пространстве: ${p.existing.map(u=>`${esc(u.name)}${u.position?` — ${esc(u.position)}`:''}`).join('; ')}</p>`:''}</article>`).join('')}</div>`;
+    modal(additions.length?'Добавить ответственных?':'Список ответственных',content,{context:{peopleImport:payload,peoplePreview:preview},actions:`${button(preview.can_import&&additions.length?'Отмена':'Закрыть','close-modal','','quiet')}${preview.can_import&&additions.length?button('Добавить','confirm-people-import','','primary','plus'):''}`});
+  }catch(error){toast(error.message,true);}
+  return true;
+}
 function prepareTables(root){
   $$('table',root).forEach(table=>{
     const labels=$$('thead th',table).map(th=>th.textContent.trim());
@@ -191,23 +216,23 @@ function renderApp(){
   $('#app').innerHTML=`<div class="app-shell">
     <button class="sidebar-backdrop" type="button" data-action="close-menu" aria-label="Закрыть меню"></button>
     <aside class="sidebar" aria-label="Основная навигация"><div class="sidebar-brand"><div class="brand-mark">D<span>AYA</span></div><p>Управление результатом</p><button class="icon-btn sidebar-close" type="button" data-action="close-menu" aria-label="Закрыть меню">${icon('close')}</button></div><div class="nav-label">Рабочее пространство</div>
-      <nav class="nav">${allowedViews().map(([id,label,ico])=>`<a class="nav-link ${state.view===id?'active':''}" href="#${id}" ${state.view===id?'aria-current="page"':''}>${icon(ico)}<span>${id==='tasks'&&!manager()?'Мои задачи':esc(label)}</span>${id==='review'&&pending?`<span class="nav-count">${pending}</span>`:''}</a>`).join('')}</nav>
-      <div class="sidebar-foot"><div class="sidebar-note">В плане видно обязательство.<br>В отчёте — результат.<br>В истории — решение.</div><div class="sidebar-user"><div class="avatar">${esc(initials(user.name))}</div><div class="user-copy"><strong>${esc(user.name)}</strong><small>${manager()?'Руководитель':'Сотрудник'}</small></div>${browserMode()?'':`<button class="icon-btn" data-action="logout" title="Выйти" aria-label="Выйти">${icon('logout')}</button>`}</div></div>
+      <nav class="nav">${allowedViews().map(([id,label,ico])=>`<a class="nav-link ${state.view===id?'active':''}" href="#${id}" ${state.view===id?'aria-current="page"':''}>${icon(ico)}<span>${id==='tasks'&&!manager()?'Мои задачи':esc(navLabel(id,label))}</span>${id==='review'&&pending?`<span class="nav-count">${pending}</span>`:''}</a>`).join('')}</nav>
+      <div class="sidebar-foot"><div class="sidebar-note">В плане видно обязательство.<br>В отчёте — результат.<br>В истории — решение.</div><div class="sidebar-user"><div class="avatar">${esc(initials(user.name))}</div><div class="user-copy"><strong>${esc(user.name)}</strong><small>${browserMode()?esc(user.position||'Личное пространство'):manager()?'Руководитель':'Сотрудник'}</small></div>${browserMode()?'':`<button class="icon-btn" data-action="logout" title="Выйти" aria-label="Выйти">${icon('logout')}</button>`}</div></div>
     </aside>
-    <div class="main-shell"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-menu" data-action="toggle-menu" aria-label="Открыть меню" aria-expanded="false">${icon('menu')}</button><span>Рабочее пространство</span>${icon('chevron')}<strong>${esc(NAV.find(([id])=>id===state.view)?.[1]||'Обзор')}</strong></div><div class="topbar-right"><span class="connection-state"><i class="connection-dot"></i>${browserMode()?'В этом браузере':'Общие данные'}</span><span class="topbar-date">${icon('calendar')}${date(today())}</span><span class="workspace-label">COO / DAYA</span></div></header>
-      <main class="main-content" id="main-content">${browserMode()?storageToolbar():state.data.demo_mode?`<div class="demo-banner">${icon('info')}<strong>Демонстрационные данные</strong><span>Вымышленные сотрудники и показатели для знакомства</span></div>`:''}${renderView()}</main>
+    <div class="main-shell"><header class="topbar"><div class="breadcrumb"><button class="icon-btn mobile-menu" data-action="toggle-menu" aria-label="Открыть меню" aria-expanded="false">${icon('menu')}</button><span>Рабочее пространство</span>${icon('chevron')}<strong class="breadcrumb-section">${esc(navLabel(state.view,NAV.find(([id])=>id===state.view)?.[1]||'Обзор'))}</strong><strong class="topbar-mobile-brand">DAYA / COO</strong></div><div class="topbar-right">${browserMode()?'':`<span class="connection-state"><i class="connection-dot"></i>Общие данные</span>`}<span class="topbar-date">${icon('calendar')}${date(today())}</span>${browserMode()?storageToolbar():'<span class="workspace-label">COO / DAYA</span>'}</div></header>
+      <main class="main-content" id="main-content">${!browserMode()&&state.data.demo_mode?`<div class="demo-banner">${icon('info')}<strong>Демонстрационные данные</strong><span>Вымышленные сотрудники и показатели для знакомства</span></div>`:''}${renderView()}</main>
     </div>${mobileNavigation()}
   </div>`;
   prepareTables($('#app'));
 }
 
-function pageHeading(kicker,title,description,actions=''){return `<section class="page-heading"><div><div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1><p>${esc(description)}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</section>`;}
+function pageHeading(kicker,title,description,actions=''){return `<section class="page-heading"><div class="page-heading-copy"><div class="page-title-row"><h1>${esc(title)}</h1>${description?`<details class="page-help"><summary class="icon-btn" aria-label="О разделе «${esc(title)}»">${icon('info')}</summary><p>${esc(description)}</p></details>`:''}</div></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</section>`;}
 function renderView(){return ({overview:overviewView,goals:goalsView,plans:plansView,tasks:tasksView,review:reviewView,kpis:kpisView,team:teamView,history:historyView}[state.view]||overviewView)();}
 function stat(label,value,note,ico,{accent=false,suffix='',pct=null}={}){return `<article class="stat-card ${accent?'accent':''}"><div class="stat-top"><span>${esc(label)}</span>${icon(ico)}</div><div class="stat-number">${esc(value)}${suffix?`<span class="suffix">${esc(suffix)}</span>`:''}</div><div class="stat-bottom">${esc(note)}</div>${pct!=null?`<div class="micro-bar"><span style="width:${Math.max(0,Math.min(100,pct))}%"></span></div>`:''}</article>`;}
 function overviewView(){
   if(!state.data.plans.length&&!state.data.tasks.length&&!state.data.goals.length&&!state.data.kpis.length){
     return pageHeading('Ваши планы и команда',manager()?'Обзор работы':'Моя работа','Обязательства, задачи и подтверждённые результаты в одном месте.')+
-      (manager()?`<section class="workspace-start"><div class="workspace-start-symbol">${icon('plan')}</div><h2>Создайте первый план</h2><p>Выберите период и результат, который хотите получить. План можно назначить себе или сотруднику.</p><div class="workspace-start-actions">${button('Создать план','new-plan','','primary','plus')}${button('Начать с обязательства','new-goal','','quiet')}</div><div class="workspace-start-steps"><span class="steps-compact">План · результат · приёмка</span><span class="steps-full"><b>01</b> План и задачи</span><span class="steps-full"><b>02</b> Результат</span><span class="steps-full"><b>03</b> Приёмка</span></div></section>`:empty('Планы ещё не назначены','Ваши планы и задачи появятся здесь после назначения руководителем.','plan'));
+      (manager()?`<section class="workspace-start"><h2>Первый план</h2><p>Задайте результат, срок и ответственного.</p><div class="workspace-start-actions">${button('Создать план','new-plan','','primary','plus')}</div></section>`:empty('Планы ещё не назначены','Ваши планы и задачи появятся здесь после назначения руководителем.','plan'));
   }
   const active=state.data.tasks.filter(planIsActive),accepted=active.filter(t=>t.status==='accepted').length,review=active.filter(t=>t.status==='submitted'),late=active.filter(overdue),pct=active.length?Math.round(accepted/active.length*100):null;
   const attention=[...review.map(t=>({...t,attention:'review'})),...late.map(t=>({...t,attention:'late'}))].slice(0,5);
@@ -245,13 +270,22 @@ function tasksView(){const tasks=filteredTasks();return pageHeading('Дейст�
 function reviewView(){const tasks=state.data.tasks.filter(t=>t.status==='submitted');return pageHeading('Подтверждённый результат','Приёмка результатов','Проверьте результат по критерию задачи. Примите его или верните с замечанием.')+(tasks.length?tasks.map(t=>{const r=latestReport(t);return `<article class="review-card"><div class="review-card-top"><div class="cell-person"><div class="avatar">${esc(initials(userName(t.assignee_id)))}</div><span>${esc(userName(t.assignee_id))}</span></div><span class="report-date">${dateTime(r?.created_at)}</span></div><h2>${esc(t.title)}</h2><p class="criteria"><strong>Ожидалось:</strong> ${esc(t.expected_result)}</p><div class="report-copy">${esc(r?.text||'Текст отчёта отсутствует')}</div>${evidence(r?.evidence_url)}<div class="button-row">${button('Проверить результат','review-task',t.id,'primary','review')}${smallButton('Открыть задачу','task-detail',t.id,'quiet')}</div></article>`;}).join(''):empty('Все отчёты рассмотрены','Новые результаты появятся здесь после отправки задачи на проверку.','review'));}
 function kpisView(){return pageHeading('Экономика результата','Показатели и мотивация','План, факт и стоимость КП отдельно по направлениям.',manager()?button('Добавить показатель','new-kpi','','primary','plus'):'')+`<details class="section-explainer"><summary>Как считаются стоимость КП и премия</summary><p>По бытовкам исходный ориентир — 3 500 ₽ за сделку с КП. Премия — 10% положительной экономии при выполнении плана КП и требований к качеству. Итог требует подтверждения данных и закрытия месяца. По опалубке условия мотивации определяются отдельно.</p></details>`+(state.data.kpis.length?`<div class="card-grid">${state.data.kpis.map(k=>{const c=k.calculation||{};return `<article class="kpi-card"><div class="card-topline"><span class="direction-label">${esc(periodName(k.period))}</span>${badge(k.status)}</div><h2>${esc(DIRECTIONS[k.direction]||k.direction)}</h2><div class="kpi-owner">${esc(userName(k.assignee_id))}</div><div class="kpi-primary"><div><div class="label">Сделки с КП</div><div class="number">${number(k.actual_quotes)} <small>/ ${number(k.planned_quotes)}</small></div></div><div><div class="label">Стоимость КП</div><div class="number">${c.cost_per_quote==null?'—':number(c.cost_per_quote)} ${c.cost_per_quote==null?'':'<small>₽</small>'}</div></div></div>${k.planned_quotes>0?(k.actual_quotes==null?`<div class="muted text-small">Факт ещё не внесён. План: ${number(k.planned_quotes)} КП</div>`:progress(k.actual_quotes,k.planned_quotes,percent(c.completion_percent))):`<div class="muted text-small">План количества КП ещё не задан</div>`}<div class="kpi-secondary"><div><div class="meta-label">Расходы</div><div class="meta-value">${money(k.actual_cost)}</div></div><div><div class="meta-label">Ориентир стоимости</div><div class="meta-value">${k.cost_limit==null?'Не определён':money(k.cost_limit)}</div></div></div><div class="bonus-box ${c.eligible?'eligible':''}"><div class="bonus-top"><span class="meta-label">${k.status==='closed'?'Начисленная премия':'Предварительная премия'}</span><span class="bonus-value">${money(k.status==='closed'?c.awarded_bonus:c.estimated_bonus)}</span></div><p>${esc(c.reason||'Для расчёта нужны план и фактические данные.')}</p></div><p class="fact-note">${k.fact_verified?'Фактические данные подтверждены руководителем':k.actual_quotes==null?'Фактические данные не введены':'Фактические данные ожидают подтверждения'}</p><div class="button-row">${manager()&&k.status==='draft'?`${smallButton('Задать план','edit-kpi-plan',k.id)}${smallButton('Утвердить','approve-kpi',k.id,'primary')}`:''}${k.status!=='closed'?smallButton('Внести факт','kpi-fact',k.id):''}${manager()&&k.actual_quotes!=null&&!k.fact_verified?smallButton('Подтвердить факт','verify-kpi',k.id):''}${manager()&&k.fact_verified&&k.status==='approved'?smallButton('Закрыть месяц','close-kpi',k.id):''}</div></article>`;}).join('')}</div>`:empty('Показатели ещё не добавлены',manager()?'Создайте показатель на месяц и задайте план, когда он будет согласован. Неизвестные значения можно оставить пустыми.':'Показатели и условия мотивации появятся после назначения руководителем.','chart',manager()?'Добавить показатель':'',manager()?'new-kpi':''));}
 function teamView(){
-  const personal=browserMode();
-  return pageHeading(personal?'Ответственные и результаты':'Личный доступ','Команда',personal?'Назначайте сотрудникам планы и фиксируйте результаты в своём рабочем пространстве.':'У каждого сотрудника свой кабинет, планы и история результатов.',button(personal?'Добавить сотрудника':'Пригласить сотрудника','new-invite','','primary','plus'))+
-    `<div class="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Роль</th><th>Планы в работе</th><th>${personal?'Статус':'Доступ'}</th><th></th></tr></thead><tbody>${state.data.users.map(u=>{
+  if(browserMode())return pageHeading('','Ответственные','Записи для назначения планов и контроля. Все изменения в этом пространстве ведёте вы.',button('Добавить','new-invite','','primary','plus'))+
+    `<section class="people-list" aria-label="Ответственные">${state.data.users.map(u=>{
       const disabled=u.active===false||u.active===0||u.disabled||u.disabled_at;
-      const email=u.email&&!String(u.email).endsWith('@workspace.invalid')?u.email:'';
-      return `<tr><td><div class="cell-person"><div class="avatar">${esc(initials(u.name))}</div><div><strong>${esc(u.name)}</strong>${email?`<br><small class="muted">${esc(email)}</small>`:''}</div></div></td><td>${u.role==='manager'?'Руководитель':'Сотрудник'}</td><td>${state.data.plans.filter(p=>p.assignee_id===u.id&&p.status==='approved').length}</td><td><span class="badge ${disabled?'badge-draft':'badge-accepted'}">${disabled?(personal?'В архиве':'Отключён'):'Активен'}</span></td><td class="text-right"><div class="cell-actions">${personal?smallButton('Смотреть задачи','local-user-tasks',u.id,'secondary'):''}${String(u.id)!==String(state.user.id)&&u.role!=='manager'&&!disabled?smallButton(personal?'Убрать из активных':'Отключить доступ','disable-user',u.id,'quiet'):''}</div></td></tr>`;
-    }).join('')}</tbody></table></div><div class="muted-block section-gap">${personal?'Это записи сотрудников для назначения и контроля. Данные и изменения ведёте вы. Совместный доступ подключается отдельно — после переноса на общую базу.':`Ссылка на кабинет сотрудника: <strong>${esc(location.origin)}/my</strong>. Кабинет открывается после входа и показывает только доступные сотруднику данные. Приглашение позволяет один раз задать пароль.`}</div>`;
+      return `<article class="person-row"><div class="person-identity"><div class="avatar">${esc(initials(u.name))}</div><div class="person-copy"><h2>${esc(u.name)}</h2>${u.position?`<p class="person-position">${esc(u.position)}</p>`:''}${disabled?'<span class="person-archived">В архиве</span>':''}</div></div><div class="person-actions">${smallButton('Задачи','local-user-tasks',u.id,'secondary')}<button type="button" class="icon-btn" data-action="person-detail" data-id="${esc(u.id)}" aria-label="Подробнее: ${esc(u.name)}">${icon('chevron')}</button></div></article>`;
+    }).join('')}</section>`;
+  return pageHeading('Личный доступ','Команда','У каждого сотрудника свой кабинет, планы и история результатов.',button('Пригласить сотрудника','new-invite','','primary','plus'))+
+    `<div class="table-wrap"><table><thead><tr><th>Сотрудник</th><th>Роль</th><th>Планы в работе</th><th>Доступ</th><th></th></tr></thead><tbody>${state.data.users.map(u=>{
+      const disabled=u.active===false||u.active===0||u.disabled||u.disabled_at;
+      return `<tr><td><div class="cell-person"><div class="avatar">${esc(initials(u.name))}</div><div><strong>${esc(u.name)}</strong><br><small class="muted">${esc(u.email)}</small></div></div></td><td>${u.role==='manager'?'Руководитель':'Сотрудник'}</td><td>${state.data.plans.filter(p=>p.assignee_id===u.id&&p.status==='approved').length}</td><td><span class="badge ${disabled?'badge-draft':'badge-accepted'}">${disabled?'Отключён':'Активен'}</span></td><td class="text-right">${String(u.id)!==String(state.user.id)&&u.role!=='manager'&&!disabled?smallButton('Отключить доступ','disable-user',u.id,'quiet'):''}</td></tr>`;
+    }).join('')}</tbody></table></div><div class="muted-block section-gap">Ссылка на кабинет сотрудника: <strong>${esc(location.origin)}/my</strong>. Кабинет открывается после входа и показывает только доступные сотруднику данные. Приглашение позволяет один раз задать пароль.</div>`;
+}
+function personDetail(id){
+  const u=byId('users',id);if(!u)return;
+  const disabled=u.active===false||u.active===0||u.disabled||u.disabled_at;
+  const email=u.email&&!String(u.email).endsWith('@workspace.invalid')?u.email:'';
+  modal(u.name,`<div class="person-detail"><div><div class="meta-label">Должность</div><p class="detail-description">${esc(u.position||'Не указана')}</p></div>${email?`<div><div class="meta-label">Контакт</div><p class="detail-description">${esc(email)}</p></div>`:''}<p class="muted text-small">Планов в работе: ${state.data.plans.filter(p=>p.assignee_id===u.id&&p.status==='approved').length}${disabled?' · В архиве':''}</p></div>`,{actions:`${String(u.id)!==String(state.user.id)&&u.role!=='manager'&&!disabled?smallButton('Убрать из активных','disable-user',u.id,'quiet'):''}${button('Задачи','local-user-tasks',u.id,'primary')}${button('Закрыть','close-modal','','quiet')}`});
 }
 
 function historyView(){const names={goal_created:'Создано обязательство',goal_updated:'Обновлено обязательство',plan_created:'Создан план',plan_approved:'Утверждён план',plan_revised:'Предложено изменение плана',plan_closed:'Закрыт план',task_created:'Добавлена задача',task_started:'Задача взята в работу',report_submitted:'Отправлен результат',report_accepted:'Результат принят',report_returned:'Результат возвращён',kpi_created:'Создан показатель',kpi_plan_updated:'Изменён план показателя',kpi_approved:'Утверждён план показателя',kpi_fact_updated:'Внесены фактические данные',kpi_verified:'Факт подтверждён',kpi_closed:'Закрыт месяц',invite_created:browserMode()?'Добавлен сотрудник':'Создано приглашение',invite_accepted:'Сотрудник присоединился',user_disabled:browserMode()?'Сотрудник убран из активных':'Доступ сотрудника отключён'};return pageHeading('Прозрачность решений','История изменений','Кто изменил план, передал результат или подтвердил его.')+(state.data.audit.length?`<section class="panel"><div class="history-list">${[...state.data.audit].sort((a,b)=>Number(b.id)-Number(a.id)).map(a=>`<article class="history-item"><span class="history-marker"></span><div><h3>${esc(names[a.action]||a.action)}</h3><p>${esc(a.actor_name||'Система')}${auditDetail(a)?` · ${esc(auditDetail(a))}`:''}</p></div><time>${dateTime(a.created_at)}</time></article>`).join('')}</div></section>`:empty('История пока пуста','Здесь сохраняются изменения планов, отчёты и решения по результатам.','history'));}
@@ -270,13 +304,13 @@ function kpiPlan(id){const k=byId('kpis',id);if(!k)return;modal('План по �
 function kpiFact(id){const k=byId('kpis',id);if(!k)return;modal('Фактический результат',`<div class="muted-block">${esc(DIRECTIONS[k.direction])} · ${esc(periodName(k.period))}<br>Учитывайте уникальные сделки с КП и расходы по согласованному составу, до начисления бонуса.</div><div class="form-grid">${field('Учтённые сделки с КП','actual_quotes',k.actual_quotes,{type:'number',required:true,min:0,step:1})}${field('Расходы на привлечение, ₽','actual_cost',k.actual_cost,{type:'number',required:true,min:0,step:0.01})}<div class="field full"><label class="checkbox-label"><input type="checkbox" name="quality_confirmed" ${k.quality_confirmed?'checked':''}><span>КП соответствуют согласованным требованиям: конкретное предложение передано клиенту, подтверждение сохранено, дубли исключены.</span></label></div></div>`,{form:'kpi-fact',actions:formActions('Сохранить факт','После изменения данные потребуют подтверждения руководителем.'),context:{id:k.id,version:k.version},eyebrow:'Отчёт по показателю'});}
 function newInvite(){
   if(browserMode()){
-    modal('Добавить сотрудника',`<div class="form-grid">${field('Имя и фамилия','name','',{required:true,full:true,maxlength:120})}${field('Рабочая почта','email','',{type:'email',required:!localMode(),full:true,help:localMode()?'Необязательно. Контакт для вашей записи о сотруднике.':''})}</div><div class="muted-block">Запись нужна, чтобы назначать планы и контролировать результат. Доступ сотруднику сейчас не выдаётся.</div>`,{form:'invite',actions:formActions('Добавить сотрудника'),eyebrow:'Команда'});return;
+    modal('Новый ответственный',`<div class="form-grid">${field('Имя и фамилия','name','',{required:true,full:true,maxlength:120})}${field('Должность','position','',{full:true,maxlength:300,placeholder:'Необязательно'})}${field('Рабочая почта','email','',{type:'email',required:!localMode(),full:true,placeholder:'Необязательно'})}</div><div class="muted-block">Для назначения планов. Доступ сотруднику не выдаётся.</div>`,{form:'invite',actions:formActions('Добавить'),eyebrow:''});return;
   }
   modal('Пригласить сотрудника',`<div class="form-grid">${field('Имя и фамилия','name','',{required:true,full:true,maxlength:120})}${field('Рабочая почта','email','',{type:'email',required:true,full:true})}</div><div class="muted-block">Будет создана одноразовая ссылка. Передайте её сотруднику удобным способом. Приложение само не отправляет письма.</div>`,{form:'invite',actions:formActions('Создать приглашение'),eyebrow:'Личный доступ'});
 }
 function showInvite(result){
   if(browserMode()){
-    modal('Сотрудник добавлен','<p class="detail-description">Теперь вы можете назначить ему план и задачи. В разделе «Команда» кнопка «Смотреть задачи» откроет его результаты в вашем рабочем пространстве.</p>',{actions:button('Готово','close-modal','','primary'),eyebrow:'Команда'});return;
+    modal('Ответственный добавлен','<p class="detail-description">Теперь ему можно назначить план и задачи.</p>',{actions:button('Готово','close-modal','','primary'),eyebrow:''});return;
   }
   let url;try{url=new URL(result.invite_url,location.origin).href;}catch{url=result.invite_url;}
   modal('Приглашение готово',`<p class="detail-description">Передайте ссылку сотруднику. По ней он задаст пароль и откроет свой кабинет.</p><div class="invite-link-box"><input id="invite-url" aria-label="Ссылка приглашения" value="${esc(url)}" readonly>${button('Копировать','copy-invite','','primary','copy')}</div><div id="copy-feedback" class="copy-feedback" role="status"></div><p class="text-small muted">Действует до ${dateTime(result.expires_at)}. После использования ссылка перестанет работать.</p>`,{actions:button('Готово','close-modal','','secondary'),eyebrow:'Одноразовая ссылка'});
@@ -299,8 +333,9 @@ document.addEventListener('click',async event=>{
     if(a==='local-export')return exportLocal();
     if(a==='local-export-legacy')return exportLocal(true);
     if(a==='local-import')return importLocal();
+    if(a==='person-detail')return personDetail(id);
     if(a==='local-user-tasks'){
-      state.filters.assignee=String(id);state.filters.taskStatus='all';state.filters.taskPeriod='all';
+      closeModal();state.filters.assignee=String(id);state.filters.taskStatus='all';state.filters.taskPeriod='all';
       if(location.hash==='#tasks')renderApp();else location.hash='tasks';return;
     }
   }
@@ -309,6 +344,10 @@ document.addEventListener('click',async event=>{
       state.filters={taskStatus:'all',taskPeriod:'all',assignee:'all',direction:'all',planStatus:'all'};
       closeModal();await loadData();toast('Копия загружена');
     }catch(error){toast(error.message,true);}return;
+  }
+  if(localMode()&&a==='confirm-people-import'){
+    if(!state.modalContext.peopleImport||!state.modalContext.peoplePreview?.can_import)return;
+    return mutate('/assignees/import',state.modalContext.peopleImport,'Ответственные добавлены');
   }
   if(a==='close-modal'){closeModal();return;}
   if(a==='toggle-menu'||a==='close-menu'){
@@ -373,7 +412,7 @@ document.addEventListener('submit',async event=>{
     else if(kind==='new-kpi'){result=await api('/kpis',{method:'POST',body:{assignee_id:Number(f.assignee_id),direction:f.direction,period:f.period,planned_quotes:blankNumber(f.planned_quotes),cost_limit:blankNumber(f.cost_limit)}});message='Показатель создан';}
     else if(kind==='kpi-plan'){result=await api(`/kpis/${ctx.id}/plan`,{method:'PUT',body:{version:ctx.version,planned_quotes:blankNumber(f.planned_quotes),cost_limit:blankNumber(f.cost_limit)}});message='Черновик показателя сохранён';}
     else if(kind==='kpi-fact'){result=await api(`/kpis/${ctx.id}/fact`,{method:'POST',body:{version:ctx.version,actual_quotes:Number(f.actual_quotes),actual_cost:Number(f.actual_cost),quality_confirmed:f.quality_confirmed==='on'}});message='Факт сохранён и ожидает подтверждения';}
-    else if(kind==='invite'){result=await api('/invites',{method:'POST',body:{name:f.name.trim(),email:(f.email||'').trim()}});message=browserMode()?'Сотрудник добавлен':'Приглашение создано';after=()=>showInvite(result);}
+    else if(kind==='invite'){result=await api('/invites',{method:'POST',body:{name:f.name.trim(),email:(f.email||'').trim(),...(browserMode()?{position:(f.position||'').trim()}: {})}});message=browserMode()?'Ответственный добавлен':'Приглашение создано';after=()=>showInvite(result);}
     await loadData();closeModal();toast(message);if(after)after();
   }catch(error){if(error.status===401&&kind!=='login'&&kind!=='accept-invite'){closeModal();authPage(null,'Сессия завершилась. Войдите снова.');}else errorInForm(form,error.message);}
   finally{state.busy=false;if(form.isConnected)setBusy(form,false);}
@@ -381,7 +420,8 @@ document.addEventListener('submit',async event=>{
 document.addEventListener('click',event=>{
   if(event.target.closest('.nav-link,.mobile-nav a'))setMenu(false);
   if(!event.target.closest('.storage-menu'))$$('.storage-menu[open]').forEach(menu=>menu.open=false);
+  if(!event.target.closest('.page-help'))$$('.page-help[open]').forEach(help=>help.open=false);
 });
-document.addEventListener('keydown',event=>{if(event.key==='Escape'){setMenu(false);$$('.storage-menu[open]').forEach(menu=>menu.open=false);}});
-window.addEventListener('hashchange',()=>{if(state.user&&state.data){closeModal();document.body.classList.remove('menu-open');renderApp();window.scrollTo(0,0);}});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){setMenu(false);$$('.storage-menu[open],.page-help[open]').forEach(menu=>menu.open=false);}});
+window.addEventListener('hashchange',async()=>{if(state.user&&state.data){closeModal();setMenu(false);if(await openPeopleImport(location.hash))return;renderApp();window.scrollTo(0,0);}});
 init();
