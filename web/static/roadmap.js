@@ -235,6 +235,118 @@
       ${fold?'</div></details>':''}
     </div>`;
   }
+  // The planner stores one snapshot. Channels and directions are alternative breakdowns.
+  function showMarketingHistory(host,history) {
+    const months=history.months.filter(m=>m?.start&&m?.end&&m?.total)
+      .sort((a,b)=>String(b.start).localeCompare(String(a.start)));
+    if(!months.length) {host.hidden=true;return;}
+    const views={channels:'Каналы',directions:'Направления',months:'Динамика'};
+    const share=(n,base)=>n!=null&&base>0?fmt(Math.round(n/base*1000)/10)+'%':'—';
+    const incomplete=r=>r.cost==null||r.cost_incomplete===true;
+    const price=(r,n)=>!incomplete(r)&&n>0?rub(Math.round(r.cost/n)):'—';
+    const spend=r=>incomplete(r)?`<small class="rm-h-gap">Неполные расходы${r.cost==null?'':' · '+e(rub(r.cost))}</small>`:
+      `<small>${e(rub(r.cost))}</small>`;
+    const periodLabel=m=>date(m.start)+' – '+date(m.end);
+    const avito=m=>m.channels?.find(c=>c.name==='Авито');
+    const volume=m=>share(avito(m)?.deals,m.total.deals);
+    const monthName=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'long',timeZone:'UTC'});
+    const multipleYears=months[0].start.slice(0,4)!==months.at(-1).start.slice(0,4);
+    let selected=0,mode='channels',series=null,rows=[],compare=false;
+    const details=(r)=>`<div class="rm-h-details">
+      ${stat('Входящие',fmt(r.incoming))}${stat('Целевые',fmt(r.target))}
+      ${stat('Цена целевого',price(r,r.target))}${stat('Доля целевых',share(r.target,r.incoming))}
+      ${stat('Лиды с оплатой',r.paying==null?'Нет данных':fmt(r.paying))}
+      ${stat('Оплачено',r.amount==null?'Нет данных':rub(r.amount))}
+    </div>`;
+    function qualification(q){
+      return q?`<details class="rm-h-qualification"><summary>Этап КП · участок квалификации</summary>
+        <div class="rm-h-details">${stat('Обращения',fmt(q.incoming))}${stat('Передано в сделки',fmt(q.transferred))}
+        ${stat('Есть стадия КП',fmt(q.stage))}${stat('Стадия не отмечена',fmt(q.missing))}
+        ${stat('Нет истории стадий',fmt(q.unknown))}</div>
+        <p class="rm-note">Отдельная группа обращений. Этап в CRM не подтверждает отправку КП клиенту.</p></details>`:'';
+    }
+    function row({r,m},i){
+      const trend=mode==='months';
+      const name=trend?monthName.format(new Date(m.start)):r.name;
+      const more=trend?`<p class="rm-note">${e(periodLabel(m))}${m.preliminary?' · предварительно':''}</p>`:'';
+      const gap=series?.mode==='directions'?'Нет данных по направлению':'Нет данных по каналу';
+      const group=trend&&compare&&i>0&&rows[i-1].m.start.slice(5,7)!==m.start.slice(5,7);
+      return `<details class="rm-h-row${group?' rm-h-separator':''}">
+        <summary class="rm-h-grid"><span>${e(name)}${trend&&m.preliminary?' *':''}${r?spend(r):`<small>${gap}</small>`}</span>
+          <strong>${e(fmt(r?.deals))}</strong><b>${r?e(price(r,r.deals)):'—'}</b></summary>
+        <div class="rm-h-more">${more}${r?details(r):''}
+        ${trend&&!series?`<p class="rm-note">Авито · ${e(volume(m))} лидов со сделкой</p>`:''}
+        <button type="button" class="rm-h-jump" data-h-row="${i}">${trend?'Открыть месяц':'Динамика за период'} ›</button></div>
+      </details>`;
+    }
+    function paint(focus){
+      const m=months[selected],total=m.total,trend=mode==='months';
+      rows=trend?months.map(item=>({m:item,r:series?
+        item[series.mode]?.find(s=>s.name===series.name):item.total})):
+        (m[mode]||[]).map(r=>({m,r})).sort((a,b)=>(b.r.deals||0)-(a.r.deals||0)||(b.r.cost||0)-(a.r.cost||0));
+      if(trend&&compare)rows.sort((a,b)=>b.m.start.slice(5,7).localeCompare(a.m.start.slice(5,7)));
+      const heading=trend?'Месяц':mode==='channels'?'Канал':'Направление';
+      const first=trend?periodLabel({start:months.at(-1).start,end:months[0].end}):periodLabel(m);
+      host.innerHTML=`
+        <div class="rm-h-heading"><h3>История маркетинга</h3><span class="rm-note">На ${e(date(history.as_of))}</span></div>
+        <div class="rm-h-views" role="group" aria-label="Срез истории">
+          ${Object.entries(views).map(([v,label])=>`<button type="button" data-h-view="${v}" aria-pressed="${v===mode}">${label}</button>`).join('')}
+        </div>
+        ${trend?`<div class="rm-h-range">${e(first)}
+          ${multipleYears?`<button type="button" data-h-compare aria-pressed="${compare}">${compare?'По порядку':'Сравнить годы'}</button>`:''}
+          ${series?`<button type="button" data-h-clear aria-label="Сбросить выбор и показать всю компанию">${e(series.name)} ×</button>`:''}</div>`:
+        `<div class="rm-h-month">
+          <button type="button" data-h-move="1" aria-label="Предыдущий месяц" ${selected===months.length-1?'disabled':''}>‹</button>
+          <span aria-live="polite">${e(first)}${m.preliminary?'<small>Предварительно</small>':''}</span>
+          <button type="button" data-h-move="-1" aria-label="Следующий месяц" ${selected===0?'disabled':''}>›</button>
+        </div>
+        <div class="rm-h-summary">
+          ${stat(incomplete(total)?'Неполные расходы':'Расходы',rub(total.cost))}${stat('Со сделкой',fmt(total.deals))}${stat('За сделку',price(total,total.deals))}
+          <div class="rm-h-share">Авито · ${e(volume(m))} лидов со сделкой
+            ${avito(m)?.deals!=null&&total.deals>0?`<progress value="${e(avito(m).deals)}" max="${e(total.deals)}" aria-label="Доля Авито в лидах со сделкой"></progress>`:''}
+          </div>
+        </div>`}
+        <p class="rm-note">Лид со сделкой сам по себе не подтверждает отправку КП.</p>
+        ${history.definitions?.coverage?`<details class="rm-h-qualification"><summary>Какие данные можно сравнивать</summary>
+          ${['coverage','quality','partial'].filter(k=>history.definitions[k]).map(k=>`<p class="rm-note">${e(history.definitions[k])}</p>`).join('')}</details>`:''}
+        ${rows.length?`<div class="rm-h-grid rm-h-header"><span>${heading} · расход</span><span>Со сделкой</span><span>За сделку</span></div>
+          ${rows.map(row).join('')}
+          <p class="rm-note">${trend&&months.some(x=>x.preliminary)?'* Предварительные данные. ':''}Прочерк означает, что данных нет или расчёт невозможен.</p>`:
+          `<p class="rm-note">За этот месяц нет разбивки по ${mode==='directions'?'направлениям':'каналам'}.</p>`}
+        ${trend?'':qualification(m.qualification)}`;
+      if(focus){
+        const button=host.querySelector(focus);
+        const destination=button?.disabled?host.querySelector('[data-h-move]:enabled'):button;
+        destination?.focus({preventScroll:true});
+        destination?.scrollIntoView({block:'nearest'});
+      }
+    }
+    host.onclick=event=>{
+      const b=event.target.closest('button');
+      if(!b)return;
+      const {hView,hMove,hRow,hClear,hCompare}=b.dataset;
+      if(hCompare!==undefined){
+        compare=!compare;paint('[data-h-compare]');return;
+      }
+      if(hMove) {
+        selected+=Number(hMove);
+        paint(`[data-h-move="${hMove}"]`);
+        return;
+      }
+      if(hView||hClear!==undefined){
+        mode=hView||'months';series=null;
+      }else if(hRow!==undefined){
+        const {r,m}=rows[Number(hRow)];
+        if(mode==='months'){
+          selected=months.indexOf(m);mode=series?.mode||'channels';series=null;
+        }else{
+          series={mode,name:r.name};mode='months';
+        }
+      }else return;
+      paint('[aria-pressed="true"]');
+    };
+    paint();
+  }
   function weeklyTasks(plan,rows) {
     const groups=new Map();
     const day=t=>t.due_date||t.followup_date||'';
@@ -283,6 +395,123 @@
       }
     }
   }
+  // Each snapshot is cumulative from period_start. Never add different dates together.
+  function quoteTotals(c,s) {
+    const plan=Math.ceil(c.budget/c.unit);
+    const targets={plan,base:Math.ceil(plan*c.other_pct/100),stretch:Math.ceil(plan*c.stretch_pct/100),requiredSources:c.min_sources??2};
+    if(!s)return targets;
+    const count=s.cabins+s.formwork,alt=s.seo+s.direct+s.maps+s.other;
+    const spent=Math.round(100*(s.cabins_cost+s.formwork_cost+s.unallocated))/100;
+    const sources=[s.seo,s.direct,s.maps,s.other].filter(n=>n>=c.min_source).length;
+    return {...targets,count,alt,spent,unknown:count-alt-s.avito,cost:count?spent/count:null,
+      sources,baseMet:alt>=targets.base,stretchMet:alt>=targets.stretch&&sources>=targets.requiredSources};
+  }
+  function mountQuoteControl(ctx,host,r) {
+    const c=r.marketing_control,start=r.period_start,end=r.period_end;
+    if(!host||r.kind!=='plan'||!c)return;
+    const costs=[['cabins_cost','Бытовки, ₽'],['formwork_cost','Опалубка, ₽'],['unallocated','Не распределено, ₽']];
+    const counts=[['cabins','Бытовки'],['formwork','Опалубка']];
+    const channels=[['avito','Авито'],['seo','SEO'],['direct','Яндекс Директ'],['maps','Карты'],['other','Другой канал']];
+    const fields=[...costs,...counts,...channels];
+    const valid=s=>s&&fields.every(([k],i)=>Number.isFinite(s[k])&&s[k]>=0&&(i<3||Number.isSafeInteger(s[k])));
+    const otherAllowed=name=>{
+      const key=String(name||'').toLowerCase().replace(/[^а-яёa-z0-9]/g,'');
+      return /[а-яёa-z]/.test(key)&&!/авито|avito|директ|direct|карт[ыа]|maps|seo|сео|неизвест|неопредел|безисточника|повтор|холод|холбаз|своябаза|клиентскаябаза|unknown|cold|repeat|нетданных|неуказан|неустановлен|прочее/.test(key);
+    };
+    const last=end<ctx.today?end:ctx.today;
+    const draft=(r.status||'draft')==='draft'&&!r.proposal;
+    const editable=draft&&start<=last;
+    const rows=Array.isArray(c.snapshots)?[...c.snapshots].sort((a,b)=>String(a?.date).localeCompare(String(b?.date))):[];
+    if(![c.budget,c.unit,c.min_source,c.other_pct,c.stretch_pct].every(n=>Number.isFinite(n)&&n>0)||
+      c.other_pct>c.stretch_pct||c.stretch_pct>100||!Number.isSafeInteger(c.min_source)||
+      (c.min_sources!=null&&(!Number.isSafeInteger(c.min_sources)||c.min_sources<1))||
+      !Array.isArray(c.snapshots)||rows.some((s,i)=>!valid(s)||!s.date||s.date<start||s.date>last||
+        s.date===rows[i-1]?.date||quoteTotals(c,s).unknown<0||s.other&&!otherAllowed(s.other_name))){
+      host.innerHTML='<p class="rm-note">Проверьте параметры плана и данные сохранённых срезов.</p>';return;
+    }
+    const signed=n=>(n>0?'+':'')+rub(n);
+    function show(i,focus) {
+      const s=rows[i],q=quoteTotals(c,s),diff=q.cost==null?null:Math.round((q.cost-c.unit)*100)/100;
+      const nav=rows.length>1;
+      const todayTaken=rows.at(-1)?.date===last;
+      const note=r.status==='closed'?'Период закрыт.':!draft?'После утверждения карточки ввод срезов закрыт. Итог внесите в показатели по направлениям.':
+        !editable?'Ввести результат можно с '+date(start)+'.':'';
+      host.innerHTML=`<h3>Сделки с переданным КП</h3>
+        ${nav?`<div class="rm-h-month"><button type="button" aria-label="Предыдущий срез" ${i?'':'disabled'}>‹</button>
+          <span aria-live="polite">На ${e(date(s.date))}</span><button type="button" aria-label="Следующий срез" ${i<rows.length-1?'':'disabled'}>›</button></div>`:
+          s?`<div class="rm-note">На ${e(date(s.date))} с начала периода</div>`:''}
+        <div class="rm-metrics">
+          ${stat('Подтверждено / план',fmt(q.count)+' / '+fmt(q.plan))}
+          ${stat('Осталось до плана',s?fmt(Math.max(0,q.plan-q.count)):'—')}
+          ${stat('Расход / бюджет',rub(q.spent)+' / '+rub(c.budget))}
+          ${stat('Стоимость / ориентир',rub(q.cost)+' / '+rub(c.unit))}
+          ${s?stat('Остаток бюджета',rub(c.budget-q.spent))+stat('Отклонение за сделку',diff===null?'—':signed(diff)):''}
+          <div class="rm-h-share">Вне Авито · ${fmt(q.alt)} из ${fmt(q.base)}${s?' · '+fmt(q.alt*100/q.plan)+'% от плана':''}
+          ${s?`<progress aria-label="Сделки из других каналов" max="${q.base}" value="${Math.min(q.base,q.alt)}"></progress>`:''}</div>
+        </div>
+        <div class="rm-note">Цель вне Авито — ${fmt(c.other_pct)}% плана. Повышенная — ${fmt(c.stretch_pct)}% (${fmt(q.stretch)} КП). Для неё нужны каналы с ${fmt(c.min_source)} КП и более · ${fmt(q.sources)} из ${fmt(q.requiredSources)}.</div>
+        ${s?`<div class="rm-note">${q.stretchMet?'Повышенная цель вне Авито достигнута':q.baseMet?'Основная цель вне Авито достигнута':'До цели вне Авито ещё '+fmt(q.base-q.alt)+' КП'}</div>`:''}
+        ${s?`<details><summary>По направлениям и каналам</summary>
+          <div class="rm-metrics">${counts.map(([k,label])=>stat(label+' · КП / расход',fmt(s[k])+' / '+rub(s[k+'_cost']))).join('')}
+            ${counts.map(([k,label])=>stat(label+' · цена КП',s.unallocated||!s[k]?'—':rub(s[k+'_cost']/s[k]))).join('')}
+            ${stat('Не распределено',rub(s.unallocated))}${stat('Источник неизвестен',fmt(q.unknown))}
+            ${channels.map(([k,label])=>k==='other'&&!s.other?'':stat(k==='other'?s.other_name:label,fmt(s[k]))).join('')}
+          </div>${s.unallocated?'<div class="rm-note">Для расчёта цены КП по направлениям распределите все расходы.</div>':''}
+        </details>`:''}
+        ${note?`<p class="rm-note">${e(note)}</p>`:''}
+        ${editable?`<div class="rm-taskbar">
+          ${!todayTaken||rows.length<(Date.parse(last)-Date.parse(start))/dayMs+1?'<button type="button" class="btn primary" data-q-new>Внести срез</button>':''}
+          ${s?'<button type="button" class="btn" data-q-edit>Исправить срез</button>':''}
+        </div>`:''}`;
+      const find=key=>host.querySelector('[data-q-'+key+']');
+      const arrows=host.querySelectorAll('.rm-h-month button');
+      arrows.forEach((b,j)=>b.onclick=()=>show(i+(j?1:-1),j));
+      if(nav&&typeof focus==='number')arrows[arrows[focus].disabled?1-focus:focus].focus();
+      if(find('new'))find('new').onclick=()=>editor(i);
+      if(find('edit'))find('edit').onclick=()=>editor(i,s);
+      if(typeof focus==='string')find(focus)?.focus();
+    }
+    function editor(i,s) {
+      if(!editable)return;
+      const input=([k,label],money=false)=>`<label class="field">${label}<input type="number" inputmode="${money?'decimal':'numeric'}"
+        name="${k}" min="0" step="${money?'0.01':'1'}" required value="${e(s?.[k]??(k==='other'?0:''))}"></label>`;
+      const dateValue=s?.date||(rows.at(-1)?.date===last?'':last);
+      host.innerHTML=`<form class="rm-editor" autocomplete="off">
+        <h3>${s?'Исправить срез':'Новый срез'}</h3>
+        <label class="field">Данные с ${e(date(start))} по<input type="date" name="date" required min="${e(start)}"
+          max="${e(last)}" value="${e(dateValue)}" ${s?'readonly':''}></label>
+        <p class="rm-note">Введите накопленные суммы и количество сделок. Если их не было, укажите 0.</p>
+        <b>Расходы</b><div class="rm-q-fields">${costs.map(f=>input(f,true)).join('')}</div>
+        <b>Уникальные сделки с КП</b><div class="rm-q-fields">${counts.map(f=>input(f)).join('')}</div>
+        <b>Из них по каналам</b>
+        <div class="rm-q-fields">${channels.map(f=>input(f)).join('')}
+        <label class="field">Название канала<input type="text" name="other_name" maxlength="60" value="${e(s?.other_name)}"></label></div>
+        <p class="rm-note">Одна сделка — один подтверждённый канал. Если источник неизвестен, оставьте сделку только в итогах по направлениям.</p>
+        <label class="rm-check"><input type="checkbox" required name="verified">Учтены только маркетинговые сделки с переданным клиенту КП. Повторы и холодная база исключены.</label>
+        <p role="alert"></p><div class="rm-taskbar"><button class="btn" type="button">Отмена</button>
+        <button class="btn primary" type="submit">Сохранить срез</button></div></form>`;
+      const form=host.querySelector('form');
+      form.querySelector('button').onclick=()=>show(i,s?'edit':'new');
+      form.querySelector(s?'input[type=number]':'input').focus();
+      form.onsubmit=event=>{
+        event.preventDefault();
+        if(!form.reportValidity())return;
+        const values=new FormData(form),d=values.get('date');
+        if(!d||d<start||d>last||(s&&s.date!==d))return issue(form,'Выберите дату в пределах периода не позднее сегодняшней.');
+        if(!s&&rows.some(x=>x.date===d))return issue(form,'Срез уже есть. Выберите его и нажмите «Исправить срез».');
+        const row={date:d,other_name:String(values.get('other_name')||'').trim(),verified:true};
+        fields.forEach(([k])=>row[k]=form.elements.namedItem(k).valueAsNumber);
+        if(!valid(row)||costs.some(([k])=>!Number.isSafeInteger(Math.round(row[k]*100))))return issue(form,'Проверьте суммы и целые количества сделок.');
+        if(row.other&&!otherAllowed(row.other_name))
+          return issue(form,'Укажите другой подтверждённый маркетинговый канал. Повторы, холодная база и неизвестные источники не учитываются.');
+        if(!row.other)row.other_name='';
+        if(quoteTotals(c,row).unknown<0)return issue(form,'По каналам указано больше сделок, чем по двум направлениям.');
+        const snapshots=[...rows.filter(x=>x.date!==d),row].sort((a,b)=>a.date.localeCompare(b.date));
+        return save(ctx,form,'save',{id:r.id,version:r.version,kind:r.kind,document:{...baseDoc(r),marketing_control:{...c,snapshots}}});
+      };
+    }
+    show(rows.length-1);
+  }
   function open(ctx,id) {
     const r=byId(ctx,id);
     if(!r) return ctx.toast('Запись недоступна');
@@ -293,9 +522,13 @@
     const incomplete=kpi&&(!r.planned_quotes||!r.cost_limit||r.budget==null);
     const canApprove=(current==='draft'||proposal)&&!incomplete;
     const canClose=current==='approved'&&!proposal&&r.period_end<ctx.today&&(!kpi||r.fact_verified&&r.actual_quotes!=null&&r.actual_cost!=null);
+    const control=r.kind==='plan'&&r.marketing_control;
+    const history=r.kind==='plan'&&Array.isArray(r.marketing_history?.months)&&r.marketing_history.months.length;
     const box=ctx.modal(kinds[r.kind],`<section class="rm-dialog">
       <div class="rm-heading">${status(r)}<span>${horizons[horizon(r)]}</span></div>
       ${description(ctx,r,r.kind==='plan'&&!closed,weeks||(!proposal&&!kpi&&(kids.length>0||r.items?.length>3)))}
+      ${control?'<section class="rm-quote" aria-label="Контроль КП"></section>':''}
+      ${history?'<section class="rm-history" aria-label="История маркетинга"></section>':''}
       ${proposal?`<div class="rm-proposal"><strong>Предложенные изменения</strong>
         <p>До утверждения действуют прежние условия.</p>${para('Основание',r.proposal.reason)}
         ${description(ctx,{...r.proposal,kind:r.kind})}</div>`:''}
@@ -315,6 +548,8 @@
         ${canClose?button('close','Закрыть период','primary'):''}
       </div>`:''}</section>`);
     const host=box.querySelector('.rm-dialog');
+    if(control)mountQuoteControl(ctx,host.querySelector('.rm-quote'),r);
+    if(history)showMarketingHistory(host.querySelector('.rm-history'),r.marketing_history);
     if(weeks)loadWeeks(ctx,host.querySelector('.rm-weeks'),r);
     host.onclick=event=>{
       const b=event.target.closest('button');
@@ -361,6 +596,7 @@
     const note=action==='close'?'После закрытия периода изменить запись будет нельзя.':
       action==='reject'?'Текущая версия останется в силе. Предложенные изменения будут отклонены.':
       r.proposal?'Предложенные условия заменят действующую версию.':
+      r.marketing_control?'Утверждение этой карточки остановит ввод ежедневных срезов. Для работы в течение месяца оставьте её в черновиках и утвердите план месяца и показатели по направлениям.':
       r.kind==='kpi'?'После утверждения можно будет ввести факт. Бюджет, норматив и план КП будут зафиксированы.':'После утверждения изменения потребуют повторного согласования.';
     const box=ctx.modal(actionText[action]+'?',`<section class="rm-dialog">
       <h3>${e(record.title)}</h3><span class="rm-meta">${period(record)}</span>
@@ -518,5 +754,5 @@
   }
   const create=(ctx,kind,parentId)=>edit(ctx,kind,null,parentId);
   root.Roadmap={render,open,create};
-  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
+  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,quoteTotals,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
 })(typeof window==='undefined'?globalThis:window);
