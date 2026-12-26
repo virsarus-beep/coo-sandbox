@@ -1,0 +1,21 @@
+/* Keep installation out of the navigation and off the installed home screen. */
+.pwa-installed [data-install-app]{display:none}
+@media (display-mode:standalone){[data-install-app]{display:none}}
+.start [data-install-app]{background:transparent;color:var(--teal);border:0;min-height:44px}
+#install-sheet{width:min(380px,calc(100% - 28px));margin:auto;max-height:calc(100dvh - 40px);padding:20px;border:0;border-radius:20px;color:var(--navy);box-shadow:0 20px 70px #071d3033;line-height:1.45}
+#install-sheet::backdrop{background:#071d30a3;backdrop-filter:blur(3px)}
+#install-sheet header{display:flex;align-items:center;gap:12px}
+#install-title{font:700 18px/1.35 Manrope,sans-serif}
+#install-platform{font-size:13px;color:var(--muted)}
+#install-close{margin:-6px -9px auto auto;font-size:23px}
+#install-steps{margin:18px 0 14px}
+#install-steps ol{list-style:none;padding:0;display:grid;gap:12px;counter-reset:step}
+#install-steps li{position:relative;padding-left:34px;min-height:24px}
+#install-steps li::before{counter-increment:step;content:counter(step);position:absolute;inset:0 auto auto 0;background:var(--mint);color:var(--teal);border-radius:8px;font-size:13px;font-weight:700;width:24px;line-height:24px;text-align:center}
+#install-info{color:var(--muted);font-size:13px;padding:12px;border-radius:10px;background:var(--paper)}
+#install-sheet .btn{width:100%;margin-top:16px;min-height:44px}
+#pwa-update{position:fixed;bottom:calc(72px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:45;display:flex;align-items:center;gap:4px;padding:4px 4px 4px 14px;border-radius:13px;background:var(--navy);color:white;box-shadow:0 5px 25px #0b294026;width:max-content;max-width:calc(100vw - 20px);font-size:13px}
+#pwa-update button{padding:0 8px;min-height:40px;font-weight:700;color:#61ecd2}
+#pwa-update #pwa-later{color:#f4f8fa;font-size:19px;width:36px}
+body:has(dialog[open]) #pwa-update,body:has(#toast:not([hidden])) #pwa-update{display:none}
+@media(min-width:960px){#pwa-update{bottom:22px}}

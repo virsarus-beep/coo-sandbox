@@ -3,8 +3,13 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b2940"><meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://zoctuhhxmobxzzgqgmtn.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://zoctuhhxmobxzzgqgmtn.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Плановик COO</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Плановик COO">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./static/apple-touch-icon.png?v=2c3b3108d0d4">
 <link rel="preconnect" href="https://zoctuhhxmobxzzgqgmtn.supabase.co" crossorigin>
 <link rel="icon" href="./static/favicon.svg?v=7aab92600f2a" type="image/svg+xml">
 <link rel="stylesheet" href="./static/planner.css?v=2e182d98ecf5">
@@ -14,14 +19,32 @@
 <link rel="stylesheet" href="./static/gantt.css?v=9ebc8011aa71">
 <link rel="stylesheet" href="./static/project-editor.css?v=87bc520aa4c5">
 <link rel="stylesheet" href="./static/projects.css?v=8b803036c8fe">
-<script defer src="./static/planner.js?v=2b06ca8c50c6" fetchpriority="high"></script>
+<link rel="stylesheet" href="./static/pwa.css?v=fc8471e120c6">
+<script defer src="./static/pwa.js?v=1523554883a3"></script>
+<script defer src="./static/planner.js?v=4a1767ede7ff" fetchpriority="high"></script>
 <script defer src="./static/agenda.js?v=3a33efab9c84"></script><script defer src="./static/worklist.js?v=92a50cafa03d"></script>
 <script defer src="./static/roadmap.js?v=ee332f5f5118"></script>
 <script defer src="./static/gantt.js?v=2786b7ae39d8"></script>
 <script defer src="./static/project-editor.js?v=d1edecba4294"></script>
 <script defer src="./static/projects.js?v=2dc5ffba3feb"></script>
+<meta name="coo-build" content="900db1e3b91b4281">
 </head><body>
 <div id="shell"><div class="start"><img src="./static/favicon.svg?v=7aab92600f2a" width="46" height="46" alt=""><h1>Плановик COO</h1><p role="status">Открываем рабочее пространство…</p></div></div>
 <dialog id="sheet" aria-labelledby="modal-heading"></dialog><div id="toast" role="status" hidden></div>
+<dialog id="install-sheet" aria-labelledby="install-title">
+  <header><img src="./static/favicon.svg?v=7aab92600f2a" width="46" height="46" alt="">
+    <div><h2 id="install-title">Плановик COO</h2><p id="install-platform">Установка приложения</p></div>
+    <button class="ic" id="install-close" aria-label="Закрыть">×</button>
+  </header>
+  <div id="install-steps"></div>
+  <p id="install-info">Если приложение попросит войти, вставьте в него свою личную ссылку.</p>
+  <button class="btn primary" id="install-native" hidden>Установить приложение</button>
+  <button class="btn" id="install-done">Закрыть</button>
+</dialog>
+<div id="pwa-update" role="status" hidden>
+  <span>Доступно обновление</span>
+  <button id="pwa-apply">Обновить</button>
+  <button id="pwa-later" aria-label="Напомнить при следующем запуске">×</button>
+</div>
 <noscript>Для работы плановика включите JavaScript.</noscript>
 </body></html>

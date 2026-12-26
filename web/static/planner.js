@@ -12,6 +12,9 @@ const names={overview:'Обзор',tasks:'Задачи',calendar:'Календа
 const paths={projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
 let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
+let requestsInFlight=0;
+window.PlannerPWA?.guard(()=>!editing()&&!busy&&!requestsInFlight&&!$('#enter input')?.value);
+const installApp='<button type="button" class="btn" data-install-app><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.8" d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>Установить приложение</button>';
 function toast(message){clearTimeout(toastTimer);toastBox.textContent=message;toastBox.hidden=false;(dialog.open?dialog:document.body).append(toastBox);toastTimer=setTimeout(()=>toastBox.hidden=true,4200)}
 function close(){if(dialog.open)dialog.close();document.body.append(toastBox);dialog.replaceChildren()}
 function modal(title,markup){
@@ -52,6 +55,7 @@ const malformed=()=>failure('invalid_response','Ответ сервера при
 async function api(action,data={},timeout=30000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  const read=action==='home';
+ if(!read)requestsInFlight++;
  try{
   const res=await fetch(API,{method:'POST',headers:{'X-COO-Owner-Token':token,'Content-Type':'application/json'},body:JSON.stringify({action,data}),signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   if(res.status===401||res.status===403)throw failure('forbidden',errors.forbidden);
@@ -70,7 +74,7 @@ async function api(action,data={},timeout=30000){
   if(!read)throw failure('network','Соединение прервано. Проверьте состояние записи перед повтором.');
   if(controller.signal.aborted)throw failure('timeout','Сервер не ответил вовремя.',true);
   throw connectionError();
- }finally{clearTimeout(timer)}
+ }finally{clearTimeout(timer);if(!read)requestsInFlight--}
 }
 async function readHome(mine,cold,part,base){
  for(let attempt=0;attempt<2;attempt++){
@@ -217,7 +221,7 @@ function settings(){
  <div class="stack pad"><p>Все устройства работают с одной базой в Supabase. На телефоне, планшете и компьютере откройте одну и ту же личную ссылку.</p>
  <p>Плановик сохраняет изменения на сервере. Открытый список обновляется при возврате на вкладку и раз в минуту. Пока вы заполняете форму, автообновление приостановлено.</p>
  <p>Браузер запоминает ключ входа. На общем компьютере нажмите «Выйти» после работы.</p>
- <div class="wrap"><button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
+ <div class="wrap">${installApp}<button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
  <div class="pane"><header><h2>Перенос прежних данных</h2></header><div class="stack pad"><p>Добавьте записи из прежней версии планировщика. Перед переносом вы увидите состав копии. Существующие серверные записи сохранятся.</p>
  ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Перенести прежнюю локальную копию JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></div>`;
  $('#importfile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>11000000)throw Error();showImport(JSON.parse(await file.text()))}catch{toast('Проверьте размер и формат копии.')}}
@@ -258,7 +262,7 @@ function loading(message='Загружаем данные…'){
  bootMessage=message;draw();
 }
 function landing(message){
- startScreen(message,'<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn primary">Открыть</button></form>');
+ startScreen(message,'<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn primary">Открыть</button></form>'+installApp);
  $('#enter').onsubmit=e=>{
   e.preventDefault();const key=e.target.querySelector('input').value.trim().match(/#workspace=([a-f0-9]{64})$/);
   if(!key)return toast('Вставьте личную ссылку целиком.');
@@ -314,7 +318,7 @@ function paintConnection(){
  }
 }
 function editing(){
- return document.hidden||dialog.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
+ return document.hidden||dialog.open||$('#install-sheet')?.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
 }
 function pullChanges(force=false){
  if(busy||editing()||navigator.onLine===false||!validKey(token))return;
