@@ -90,7 +90,7 @@
       return n?`<span class="rm-progress"><b>${done} / ${n}</b> задач<progress value="${done}" max="${n}"></progress></span>`:
         children?`<span class="rm-stat"><small>Связанные записи</small><b>${children}</b></span>`:'<small>Нет задач</small>';
     }
-    if(r.kind==='goal') return stat('Планы и показатели',children);
+    if(r.kind==='goal') return stat('Связанные записи',children);
     const c=calc(r);
     return `<span class="rm-mini">${stat('Ориентир',rub(r.cost_limit))}${stat('Факт / план КП',fmt(r.actual_quotes)+' / '+fmt(r.planned_quotes))}${stat('Стоимость КП',rub(c.price))}</span>`;
   }
@@ -176,16 +176,67 @@
       <p>${help.kpi} Экономия равна разнице между нормативом на фактическое количество сделок и расходами, если она положительная.</p>
       ${r.direction==='cabins'?'<p>Премия составляет 10% экономии при выполнении утверждённого плана по количеству и подтверждении качества КП. Итог фиксируется при закрытии месяца после проверки факта.</p>':''}</details>`;
   }
-  function description(ctx,r,canDelegate=false) {
+  function description(ctx,r,canDelegate=false,compact=false) {
     const parent=byId(ctx,r.parent_id);
     return `<div class="rm-desc">
       <h3>${e(r.title)}</h3><div class="rm-meta">${rowMeta(r)}</div>
       ${parent?`<button class="rm-parent" data-id="${e(parent.id)}" type="button">↑ ${kinds[parent.kind]} · ${e(parent.title)}</button>`:''}
       ${r.kind==='kpi'?metrics(r):''}
-      ${para('Ожидаемый результат',r.outcome)}${para('Как проверить',r.measure)}
+      ${para('Ожидаемый результат',r.outcome)}
+      ${compact?'<details class="rm-help"><summary>Условия и критерии проверки</summary><div class="rm-desc">':''}
+      ${para('Как проверить',r.measure)}
       ${r.items?.length?`<ol>${r.items.map((x,i)=>`<li><strong>${e(typeof x==='string'?x:x?.title)}</strong>${canDelegate?` <button type="button" class="rm-parent" data-rm="delegate" data-item="${i}">＋ В задачу</button>`:''}${x?.expected_result?`<p>${e(x.expected_result)}</p>`:''}</li>`).join('')}</ol>`:''}
       ${para('Полномочия и условия',r.authority)}
+      ${compact?'</div></details>':''}
     </div>`;
+  }
+  function weeklyTasks(plan,rows) {
+    const groups=new Map();
+    const day=t=>t.due_date||t.followup_date||'';
+    const sorted=rows.filter(t=>t.status!=='archived').sort((a,b)=>
+      Number(!day(a))-Number(!day(b))||day(a).localeCompare(day(b))||String(a.assignee_display).localeCompare(String(b.assignee_display),'ru'));
+    for(const t of sorted) {
+      const d=day(t);
+      let label;
+      if(!d) label='Без даты';
+      else if(d<plan.period_start) label='До начала месяца';
+      else if(d>plan.period_end) label='Подведение итогов';
+      else {
+        const [mon,sun]=range(d,'week');
+        const a=mon<plan.period_start?plan.period_start:mon,b=sun>plan.period_end?plan.period_end:sun;
+        label=a===b?date(a):date(a)+' – '+date(b);
+      }
+      if(!groups.has(label)) groups.set(label,[]);
+      groups.get(label).push(t);
+    }
+    if(!groups.size)return '';
+    const names={assigned:'Новая',in_progress:'В работе',submitted:'На проверке',done:'Выполнена'};
+    let firstPending=true;
+    const sections=Array.from(groups,([label,items])=>{
+      const done=items.filter(t=>t.status==='done').length;
+      const next=firstPending&&done<items.length;
+      if(next)firstPending=false;
+      return `<details${next&&items.length<=4?' open':''}>
+        <summary><span>${done} / ${items.length}</span>${e(label)}</summary>
+        ${items.map(t=>`<button type="button" class="rm-week-task" data-task="${e(t.id)}">
+          <span><strong>${e(t.title)}</strong><small>${e(t.assignee_display)} · ${e(names[t.status]||'—')}</small></span>
+          <span>${t.due_date?'':t.followup_date?'<small>Контроль</small>':''}${day(t)?e(date(day(t))):'Без срока'}</span>
+        </button>`).join('')}</details>`;
+    });
+    return `<div class="rm-weeks-head"><strong>Задачи по неделям</strong><span>Выполнено</span></div>${sections.join('')}`;
+  }
+  async function loadWeeks(ctx,slot,r) {
+    try {
+      const data=await ctx.api('task.list',{filter:'all',plan_id:r.id,sort:'due',page:1,limit:25});
+      if(!slot.isConnected||!data.total||data.total>25||data.rows?.length!==data.total)return;
+      const html=weeklyTasks(r,data.rows);
+      if(html){slot.innerHTML=html;slot.hidden=false;}
+    } catch {
+      if(slot.isConnected){
+        slot.textContent='Не удалось обновить разбивку по неделям. Откройте список задач.';
+        slot.hidden=false;
+      }
+    }
   }
   function open(ctx,id) {
     const r=byId(ctx,id);
@@ -193,19 +244,21 @@
     const kids=attached(ctx,id);
     const kpi=r.kind==='kpi', proposal=!!r.proposal, current=r.status||'draft';
     const closed=current==='closed';
+    const weeks=r.kind==='plan'&&horizon(r)==='month'&&r.statistics?.total>0&&r.statistics.total<=25;
     const incomplete=kpi&&(!r.planned_quotes||!r.cost_limit||r.budget==null);
     const canApprove=(current==='draft'||proposal)&&!incomplete;
     const canClose=current==='approved'&&!proposal&&r.period_end<ctx.today&&(!kpi||r.fact_verified&&r.actual_quotes!=null&&r.actual_cost!=null);
     const box=ctx.modal(kinds[r.kind],`<section class="rm-dialog">
       <div class="rm-heading">${status(r)}<span>${horizons[horizon(r)]}</span></div>
-      ${description(ctx,r,r.kind==='plan'&&!closed)}
+      ${description(ctx,r,r.kind==='plan'&&!closed,weeks)}
       ${proposal?`<div class="rm-proposal"><strong>Предложенные изменения</strong>
         <p>До утверждения действуют прежние условия.</p>${para('Основание',r.proposal.reason)}
         ${description(ctx,{...r.proposal,kind:r.kind})}</div>`:''}
+      ${weeks?'<div class="rm-weeks" hidden></div>':''}
       ${r.kind==='plan'?`<div class="rm-taskbar">
         ${r.statistics?.total?button('tasks','Задачи · '+fmt(r.statistics.done||0)+' / '+fmt(r.statistics.total)):''}
         ${!closed?button('task','＋ Добавить задачу'):''}</div>`:''}
-      ${kids.length?`<div class="rm-children"><strong>Связанные планы и показатели</strong>
+      ${kids.length?`<div class="rm-children"><strong>Связанные записи</strong>
         ${kids.map(child=>`<button type="button" class="rm-child" data-id="${e(child.id)}"><span>${e(child.title)}<small>${period(child)}</small></span><b>›</b></button>`).join('')}</div>`:''}
       ${!kpi&&!closed?`<div class="rm-taskbar">${button('child','＋ План на период')}${button('metric','＋ Показатель')}</div>`:''}
       ${incomplete?`<p class="rm-note">Для утверждения заполните план КП, ориентир стоимости и бюджет.</p>`:''}
@@ -216,9 +269,11 @@
         ${canClose?button('close','Закрыть период','primary'):''}
       </div>`:''}</section>`);
     const host=box.querySelector('.rm-dialog');
+    if(weeks)loadWeeks(ctx,host.querySelector('.rm-weeks'),r);
     host.onclick=event=>{
       const b=event.target.closest('button');
       if(!b) return;
+      if(b.dataset.task) return ctx.openTask(b.dataset.task);
       if(b.dataset.id) return open(ctx,b.dataset.id);
       switch(b.dataset.rm){
         case 'edit':return edit(ctx,r.kind,r);
@@ -417,5 +472,5 @@
   }
   const create=(ctx,kind,parentId)=>edit(ctx,kind,null,parentId);
   root.Roadmap={render,open,create};
-  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,baseDoc,defaultRange,line};
+  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,baseDoc,defaultRange,line,weeklyTasks,open};
 })(typeof window==='undefined'?globalThis:window);

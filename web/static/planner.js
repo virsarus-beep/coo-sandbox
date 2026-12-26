@@ -35,7 +35,7 @@ async function api(action,data={}){
  finally{clearTimeout(timer)}
 }
 const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){return iso(Date.now())},
- openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>Worklist.create(ctx,plan,item),
+ openEntry:id=>Roadmap.open(ctx,id),openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>Worklist.create(ctx,plan,item),
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
    const result=await api(action,data);
@@ -48,7 +48,8 @@ const primary=['overview','tasks','calendar','plans'], secondary=['goals','kpis'
 function more(){const m=modal('Разделы',`<nav class="more-menu">${secondary.map(navEntry).join('')}</nav>`);m.onclick=e=>{if(e.target.closest('a'))close()}}
 function render(){
  const w=ctx.workspace;if(!w)return;
- const key=location.hash.slice(1);
+ const deep=location.hash.match(/^#(plans|goals|kpis)\/([a-z0-9_-]{1,120})$/i);
+ const key=deep?deep[1]:location.hash.slice(1);
  if(key==='review') {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
  const next=key==='review'?'tasks':Object.hasOwn(names,key)?key:'overview';
  if(page!==next){window.scrollTo(0,0);page=next}
@@ -72,6 +73,11 @@ function render(){
  if(page==='team')team(w);
  if(page==='settings')settings();
  if(page==='history')historyView(ctx.el);
+ if(deep){
+   history.replaceState(null,'',location.pathname+'#'+page);
+   if(w.planning.some(r=>r.id===deep[2]&&r.kind===page.slice(0,-1)))ctx.openEntry(deep[2]);
+   else toast('Запись недоступна');
+ }
 }
 function overview(w){
  const c=w.counts, now=Date.now();

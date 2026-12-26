@@ -264,7 +264,7 @@
     const box=modal(ctx,'Задача',`
       <div class="wl-flex wl-meta">${chip(t)}<span>${esc(t.assignee_display)}</span>${!isClosed?`<button class="wl-back" data-edit>${icon('edit')} Изменить</button>`:''}</div>
       <h3 class="wl-detail-title">${esc(t.title)}</h3>
-      ${plan?`<div class="wl-note">План · ${esc(plan.title)}</div>`:''}
+      ${plan?`<button type="button" class="wl-back wl-plan-link" data-plan>↑ ${esc(plan.title)}</button>`:''}
       <div class="wl-dates">
         <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
         <div><small>Контроль</small><strong>${esc(date(t.followup_date)||'Не назначен')}</strong></div>
@@ -291,6 +291,7 @@
         ${t.status==='assigned'?'<button class="btn" data-status="in_progress">В работу</button>':''}
         <button class="btn primary" data-status="done">${icon('check')}${review?'Принять':'Завершить'}</button>`}
       </div>`);
+    box.querySelector('[data-plan]')?.addEventListener('click',()=>ctx.openEntry(plan.id));
     box.querySelector('[data-edit]')?.addEventListener('click',()=>edit(ctx,t));
     box.querySelector('[data-dates]')?.addEventListener('click',()=>edit(ctx,t,null,true));
     box.querySelector('[data-share]')?.addEventListener('click',()=>share(ctx,t));
