@@ -264,6 +264,7 @@
     const box=modal(ctx,'Задача',`
       <div class="wl-flex wl-meta">${chip(t)}<span>${esc(t.assignee_display)}</span>${!isClosed?`<button class="wl-back" data-edit>${icon('edit')} Изменить</button>`:''}</div>
       <h3 class="wl-detail-title">${esc(t.title)}</h3>
+      ${(root.Projects?.linked(ctx.workspace,t.id)||[]).map(p=>`<a class="wl-back wl-plan-link" href="${root.Projects.join(p.id)}" data-pj-link>↗ Проект · ${esc(p.title)}</a>`).join('')}
       ${plan?`<button type="button" class="wl-back wl-plan-link" data-plan>↑ ${esc(plan.title)}</button>`:''}
       <div class="wl-dates">
         <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
@@ -291,6 +292,7 @@
         ${t.status==='assigned'?'<button class="btn" data-status="in_progress">В работу</button>':''}
         <button class="btn primary" data-status="done">${icon('check')}${review?'Принять':'Завершить'}</button>`}
       </div>`);
+    box.querySelectorAll('[data-pj-link]').forEach(x=>x.onclick=()=>ctx.close());
     box.querySelector('[data-plan]')?.addEventListener('click',()=>ctx.openEntry(plan.id));
     box.querySelector('[data-edit]')?.addEventListener('click',()=>edit(ctx,t));
     box.querySelector('[data-dates]')?.addEventListener('click',()=>edit(ctx,t,null,true));
@@ -394,6 +396,7 @@
       sections:[{title:'Чек-лист',items:[{text:name}]}]};
   }
   function edit(ctx,t,planId,datesOnly=false,item) {
+    const tracked=!!(t&&root.Projects?.linked(ctx.workspace,t.id)?.length);
     const draft=fromPlan(item);
     const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
     const sections=t?.sections||draft.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
@@ -413,6 +416,9 @@
         <label class="wl-f">Дата контроля<input type="date" name="followup_date" value="${esc(t?.followup_date)}"></label>
       </div>
       <p class="wl-note" data-control></p>
+      ${tracked?`<div data-reason hidden><p class="wl-note">Новый срок отразится в графике проекта. Причину переноса увидите в истории.</p>
+      <label class="wl-f">Кто предложил перенос<input name="initiator" maxlength="120" value="Я"></label>
+      <label class="wl-f">Причина переноса<input name="reason" maxlength="2000" placeholder="Что изменилось"></label></div>`:''}
       ${datesOnly?'':`
         <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>Один пункт на строку</span></div>
         ${completed.size?'<p class="wl-note">Чтобы изменить выполненный пункт, сначала снимите отметку в карточке.</p>':''}
@@ -429,6 +435,11 @@
       : 'Если срок пока неизвестен, укажите, когда уточнить готовность.';};
     explain();
     f.due_date.onchange=()=>{
+      if(tracked){
+        const changed=f.due_date.value!==(t.due_date||'');
+        box.querySelector('[data-reason]').hidden=!changed;
+        f.initiator.required=f.reason.required=changed;
+      }
       if(t&&!t.due_date&&f.due_date.value&&t.followup_date&&f.followup_date.value===t.followup_date){
         f.followup_date.value='';control.textContent='Предыдущая дата согласования снята. При необходимости укажите новую дату контроля.';return;
       }
@@ -458,6 +469,10 @@
           assignee_display:datesOnly?t.assignee_display:f.assignee_display.value,
           plan_id:datesOnly?t.plan_id||null:f.plan_id.value||null,due_date:f.due_date.value||null,followup_date:f.followup_date.value||null,
           sections:datesOnly?t.sections:compileSections(form,t,completed)};
+        if(tracked&&payload.due_date!==(t.due_date||null)){
+          payload.initiator=f.initiator.value.trim();payload.reason=f.reason.value.trim();
+          if(!payload.initiator||!payload.reason)throw Error('Укажите инициатора и причину переноса.');
+        }
         if(!payload.title||!payload.purpose)throw Error('Укажите задачу и ожидаемый результат.');
         save(ctx,box,'save',payload,({task})=>{
           ctx.toast(t?'Изменения сохранены':'Задача создана');

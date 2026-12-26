@@ -254,6 +254,7 @@
       ${proposal?`<div class="rm-proposal"><strong>Предложенные изменения</strong>
         <p>До утверждения действуют прежние условия.</p>${para('Основание',r.proposal.reason)}
         ${description(ctx,{...r.proposal,kind:r.kind})}</div>`:''}
+      ${(ctx.workspace.projects||[]).filter(p=>p.plan_id===r.id).map(p=>`<a class="rm-parent" href="${root.Projects.join(p.id)}" data-pj-link>↗ Проект · ${e(p.title)}</a>`).join('')}
       ${weeks?'<div class="rm-weeks" hidden></div>':''}
       ${r.kind==='plan'?`<div class="rm-taskbar">
         ${r.statistics?.total?button('tasks','Задачи · '+fmt(r.statistics.done||0)+' / '+fmt(r.statistics.total)):''}
@@ -272,7 +273,7 @@
     if(weeks)loadWeeks(ctx,host.querySelector('.rm-weeks'),r);
     host.onclick=event=>{
       const b=event.target.closest('button');
-      if(!b) return;
+      if(!b){if(event.target.closest('[data-pj-link]'))ctx.close();return;}
       if(b.dataset.task) return ctx.openTask(b.dataset.task);
       if(b.dataset.id) return open(ctx,b.dataset.id);
       switch(b.dataset.rm){

@@ -8,8 +8,8 @@ const iso=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(
 const date=d=>d?String(d).slice(0,10).split('-').reverse().join('.'):'';
 const time=d=>new Date(d).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const shortDate=d=>new Date(d+'T12:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'}).replace(/\.$/,'');
-const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',settings:'Данные и доступ'};
-const paths={overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
+const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',projects:'Проекты',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',settings:'Данные и доступ'};
+const paths={projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
 let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
 function toast(message){clearTimeout(toastTimer);toastBox.textContent=message;toastBox.hidden=false;(dialog.open?dialog:document.body).append(toastBox);toastTimer=setTimeout(()=>toastBox.hidden=true,4200)}
@@ -23,7 +23,7 @@ function modal(title,markup){
  return dialog.querySelector('.pb');
 }
 dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
-const errors={forbidden:'Доступ закрыт. Войдите по личной ссылке.',invalid_request:'Проверьте поля и даты.',conflict:'Запись уже изменилась. Откройте её заново.',not_found:'Запись недоступна.',locked_items:'Сначала снимите отметки с изменённых пунктов.',invalid_state:'Статус изменился. Обновите список.',period:'Проверьте период и связь с вышестоящим планом.',closed:'Утверждённые условия защищены от изменений.',feedback_required:'Укажите, что нужно доработать.',reason:'Укажите причину изменения.',incomplete:'Заполните план и обязательные показатели.',reminder_conflict:'Напоминание уже обрабатывается. Обновите встречу.'};
+const errors={cycle:'Задачи зависят друг от друга по кругу. Уберите одну связь.',invalid_dependency:'Проверьте связи между задачами.',duplicate_task:'Эта задача уже есть в проекте.',forbidden:'Доступ закрыт. Войдите по личной ссылке.',invalid_request:'Проверьте поля и даты.',conflict:'Запись уже изменилась. Откройте её заново.',not_found:'Запись недоступна.',locked_items:'Сначала снимите отметки с изменённых пунктов.',invalid_state:'Статус изменился. Обновите список.',period:'Проверьте период и связь с вышестоящим планом.',closed:'Утверждённые условия защищены от изменений.',feedback_required:'Укажите, что нужно доработать.',reason:'Укажите причину изменения.',incomplete:'Заполните план и обязательные показатели.',reminder_conflict:'Напоминание уже обрабатывается. Обновите встречу.'};
 async function api(action,data={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
  try{
@@ -44,18 +44,19 @@ const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){ret
  }};
 function go(target){close();if(page===target)render();else location.hash=target}
 function navEntry(k){return `<a href="#${k}" class="pn ${k===page?'chosen':''}" ${k===page?'aria-current="page"':''}>${icon(k)}<span>${names[k]}</span>${k==='tasks'&&ctx.workspace.counts.active?`<i>${ctx.workspace.counts.active}</i>`:''}</a>`}
-const primary=['overview','tasks','calendar','plans'], secondary=['goals','kpis','team','history','settings'];
+const primary=['overview','tasks','calendar','plans'], secondary=['projects','goals','kpis','team','history','settings'];
 function more(){const m=modal('Разделы',`<nav class="more-menu">${secondary.map(navEntry).join('')}</nav>`);m.onclick=e=>{if(e.target.closest('a'))close()}}
 function render(){
  const w=ctx.workspace;if(!w)return;
  const deep=location.hash.match(/^#(plans|goals|kpis)\/([a-z0-9_-]{1,120})$/i);
- const key=deep?deep[1]:location.hash.slice(1);
+ const route=location.hash.match(/^#projects(?:\/([a-z0-9_-]{1,120})(?:\/(gantt|stages|hist|card))?)?$/i);
+ const key=route?'projects':deep?deep[1]:location.hash.slice(1);
  if(key==='review') {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
  const next=key==='review'?'tasks':Object.hasOwn(names,key)?key:'overview';
  if(page!==next){window.scrollTo(0,0);page=next}
  document.title=names[page]+' · Плановик COO';
  shell.innerHTML=`<aside class="rail"><a class="brand" href="#overview"><img src="./static/favicon.svg" width="32" height="32" alt="">Плановик <b>COO</b></a>
- <nav aria-label="Работа">${primary.map(navEntry).join('')}<div class="rail-label">Управление</div>${secondary.slice(0,-1).map(navEntry).join('')}</nav>
+ <nav aria-label="Работа">${primary.map(navEntry).join('')}${navEntry('projects')}<div class="rail-label">Управление</div>${secondary.slice(1,-1).map(navEntry).join('')}</nav>
  <div class="rail-bottom">${navEntry('settings')}</div></aside>
  <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
  <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
@@ -69,6 +70,7 @@ function render(){
  if(page==='overview')overview(w);
  if(page==='calendar')Agenda.render(ctx);
  if(page==='tasks')Worklist.render(ctx);
+ if(page==='projects')Projects.render(ctx,route?.[1],route?.[2]);
  if(['plans','goals','kpis'].includes(page))Roadmap.render(ctx,page.slice(0,-1));
  if(page==='team')team(w);
  if(page==='settings')settings();
@@ -103,6 +105,7 @@ function overview(w){
  <div class="quick"><button class="btn primary" data-do="new-task">${icon('plus')} Задача</button><button class="btn" data-do="new-event">${icon('calendar')} Встреча</button><button class="btn" data-do="new-plan">${icon('plans')} План</button></div>
  <div class="desk"><div>
  ${decisions.length?block('Требуют решения','tasks',decisions.map(openRow).join('')):''}
+ ${(w.projects||[]).some(p=>!['done','archived'].includes(p.status))?block('Текущие проекты','projects',w.projects.filter(p=>!['done','archived'].includes(p.status)).slice(0,3).map(p=>Projects.summary(p,ctx.today)).join('')):''}
  ${block('Ближайшие даты','calendar',rows.map(openRow).join('')||'<p class="hint">Нет предстоящих встреч и сроков.</p>')}
  ${w.assignments.some(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted')?block('Без срока','tasks',w.assignments.filter(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted').slice(0,3).map(t=>`<button class="line-main" data-do="task" data-id="${t.id}"><span class="copy"><strong>${esc(t.title)}</strong><small>${esc(t.assignee_display)}</small></span>${icon('right')}</button>`).join('')):''}
  </div><div>
@@ -122,7 +125,7 @@ function editPerson(name){
    try{await ctx.mutate('people.save',{name:n,position:f.role.value});close();toast('Сохранено')}catch(err){box.querySelector('.err').textContent=err.message}
  };
 }
-const journalNames={'task.save':'Сохранена задача','task.status':'Изменён статус','task.progress':'Обновлён чек-лист','employee.progress':'Обновлён отчёт','employee.opened':'Открыта ссылка','employee.started':'Начата работа','employee.submitted':'Передано на проверку','entry.save':'Сохранено','entry.reject':'Отклонены изменения','entry.approve':'Утверждено','entry.close':'Период закрыт','event.save':'Сохранена встреча','event.delete':'Удалена встреча','people.save':'Сохранён сотрудник'};
+const journalNames={'project.save':'Сохранён проект','project.schedule':'Изменён график проекта','task.save':'Сохранена задача','task.status':'Изменён статус','task.progress':'Обновлён чек-лист','employee.progress':'Обновлён отчёт','employee.opened':'Открыта ссылка','employee.started':'Начата работа','employee.submitted':'Передано на проверку','entry.save':'Сохранено','entry.reject':'Отклонены изменения','entry.approve':'Утверждено','entry.close':'Период закрыт','event.save':'Сохранена встреча','event.delete':'Удалена встреча','people.save':'Сохранён сотрудник'};
 async function historyView(el){
  el.innerHTML='<p class="hint">Загружаем историю…</p>';
  try{const {rows}=await api('history');
@@ -234,7 +237,7 @@ shell.addEventListener('click',async e=>{
  }
  }catch(err){toast(err.message)}finally{button.disabled=false}
 });
-window.addEventListener('hashchange',()=>{close();if(!handleLink())render()});
+window.addEventListener('hashchange',()=>{close();if(location.hash.startsWith('#projects'))window.scrollTo(0,0);if(!handleLink())render()});
 document.addEventListener('visibilitychange',()=>pullChanges());
 window.addEventListener('focus',()=>pullChanges());
 window.addEventListener('offline',()=>{stale=true;paintConnection()});
