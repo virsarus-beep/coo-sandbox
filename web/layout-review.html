@@ -6,5 +6,5 @@
 const p=new URLSearchParams(location.search), paired=p.get('w')==='compare';
 const dims=paired?[[390,800,'Телефон · 390 px','mobile'],[768,800,'Планшет · 768 px','tablet']]:[[[360,390,430,768,820,1280].includes(Number(p.get('w')))?Number(p.get('w')):390,Math.max(700,Math.min(Number(p.get('h'))||844,1024)),'','coo-review']];
 if(paired)document.body.classList.add('compare');
-for(const[w,h,label,name]of dims){const s=document.createElement('section');s.className='screen';s.style.width=w+'px';if(label){const t=document.createElement('h2');t.textContent=label;s.append(t)}const f=document.createElement('div');f.className='frame';f.style.height=h+'px';const i=document.createElement('iframe');i.name=name;i.title=label||'Рабочее приложение';i.src='./#overview';f.append(i);s.append(f);document.getElementById('screens').append(s)}
+for(const[w,h,label,name]of dims){const s=document.createElement('section');s.className='screen';s.style.width=w+'px';if(label){const t=document.createElement('h2');t.textContent=label;s.append(t)}const f=document.createElement('div');f.className='frame';f.style.height=h+'px';const i=document.createElement('iframe');i.name=name;i.title=label||'Рабочее приложение';i.src='./?v=2ec4fc3#overview';f.append(i);s.append(f);document.getElementById('screens').append(s)}
 </script></body></html>
