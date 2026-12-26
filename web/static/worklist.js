@@ -1,0 +1,470 @@
+/* Compact, server-paged worklist. No local task store. */
+(function (root) {
+  'use strict';
+  const labels = {
+    active:'Активные', assigned:'Новые', in_progress:'В работе', submitted:'На проверке',
+    overdue:'Просрочены', today:'На дату', control:'Контроль', done:'Выполнены', archived:'Архив', all:'Все'
+  };
+  const names = {assigned:'Новая', in_progress:'В работе', submitted:'На проверке', done:'Выполнена', archived:'В архиве'};
+  const sorts = {due:'Ближайшая дата', updated:'По изменению', new:'Сначала новые', person:'По исполнителю'};
+  const paths = {
+    plus:'M12 5v14M5 12h14', search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22',
+    filter:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6', next:'m9 6 6 6-6 6', prev:'m15 6-6 6 6 6',
+    link:'m9 15 6-6m-4-1 3-3a4.25 4.25 0 1 1 6 6l-3 3m-4 2-3 3a4.25 4.25 0 1 1-6-6l3-3',
+    check:'m5 12 4 4L19 6', refresh:'M20 5v5h-5m5 0a8 8 0 1 0-.5 6',
+    x:'m6 6 12 12M18 6 6 18', eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z',
+    copy:'M9 9h11v12H9zM5 16H3V3h11v2', send:'M4 13v7h16v-7M12 15V2m-5 5 5-5 5 5',
+    down:'m6 9 6 6 6-6', edit:'m4 16 12-12 4 4L8 20H4zM14 6l4 4'
+  };
+  const icon = key => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+  const esc = text => String(text ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const date = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '';
+  const stamp = value => value ? new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
+  const formatNum = n => Number(n||0).toLocaleString('ru-RU');
+  const inactive = task => ['done','archived'].includes(task.status);
+  const closed = task => inactive(task) || task.status === 'submitted';
+  const personal = task => task.assignee_display === 'Я';
+  const initial = () => ({filter:'active',plan_id:null,assignee:null,q:'',from:null,to:null,sort:'due',page:1,limit:25});
+  let state = initial(), requestNo = 0, searchTimer, advanced = false;
+  function filter(status,planId) {
+    clearTimeout(searchTimer);
+    state = {...initial(),filter:status==='review'?'submitted':Object.hasOwn(labels,status)?status:'active',plan_id:planId||null};
+    advanced = !!state.plan_id;
+    ++requestNo;
+  }
+  function options(entries,selected) {
+    return entries.map(([value,label])=>`<option value="${esc(value)}"${String(value)===String(selected||'')?' selected':''}>${esc(label)}</option>`).join('');
+  }
+  function assignees(ctx,existing) {
+    return [...new Set(['Я', ...(ctx.workspace.people||[]).map(p=>p.name), ...(ctx.workspace.assignees||[]), existing].filter(Boolean))];
+  }
+  function plans(ctx,current) {
+    const rows = (ctx.workspace.planning||[]).filter(p=>p.kind==='plan').map(p=>[p.id,p.title]);
+    if (current && !rows.some(([id])=>id===current)) rows.push([current,'Связанный план']);
+    return rows;
+  }
+  function countsHtml(ctx, counts) {
+    return Object.entries(labels).map(([v,label])=>`<button type="button" class="wl-tab" aria-pressed="${v===state.filter}" data-filter="${v}">${v==='today'?esc(date(ctx.today)):label}${Number.isInteger(counts?.[v])?` <span>${formatNum(counts[v])}</span>`:''}</button>`).join('');
+  }
+  function chip(t) { return `<span class="wl-chip wl-${esc(t.status)}">${esc(names[t.status]||'—')}</span>`; }
+  function row(t,today) {
+    const late=!closed(t)&&t.due_date&&t.due_date<today;
+    const due=t.due_date ? date(t.due_date) : '';
+    const watch=!closed(t)&&t.followup_date ? date(t.followup_date) : '';
+    const n=t.progress||{completed:0,total:0}, share=!personal(t)&&!inactive(t);
+    const title = esc(t.title), id=esc(t.id);
+    return `<div class="wl-row${late?' wl-late':''}" data-id="${id}">
+      <button type="button" class="wl-read" data-open aria-label="Открыть задачу «${title}»">
+        <span class="wl-title" title="${title}">${title}</span>
+        <span class="wl-person">${esc(t.assignee_display)}</span>${chip(t)}
+        <span class="wl-date"><span>${due? (late?'Просрочено · ':'')+esc(due):watch?'Контроль '+esc(watch):'Без срока'}</span>${due&&watch?`<small>Контроль ${esc(watch)}</small>`:''}</span>
+        <span class="wl-progress"><span>${formatNum(n.completed)} / ${formatNum(n.total)}</span><progress max="${Math.max(1,n.total)}" value="${Number(n.completed)}"></progress></span>
+      </button>
+      ${share?`<button type="button" class="wl-icon wl-share" data-share title="Ссылка и предпросмотр" aria-label="Поделиться задачей · ${esc(t.assignee_display)} · ${title}">${icon('link')}<span>Поделиться</span></button>`:`<button type="button" data-open class="wl-icon" aria-label="Подробности · ${title}">${icon('next')}</button>`}
+    </div>`;
+  }
+  function pageHtml(ctx,data) {
+    if (!data.total) return `<div class="wl-empty"><strong>Таких задач пока нет</strong><button class="btn" data-reset>Сбросить фильтры</button></div>`;
+    const pages = Math.ceil(data.total/state.limit), start=(state.page-1)*state.limit;
+    return `<div class="wl-table">
+      <div class="wl-head"><span>Задача</span><span>Исполнитель</span><span>Статус</span><span>Срок и контроль</span><span>Готово</span></div>
+      ${data.rows.map(t=>row(t,ctx.today)).join('')}
+      <div class="wl-page"><span>${formatNum(start+1)}–${formatNum(start+data.rows.length)} из ${formatNum(data.total)}</span>
+        ${pages>1?`<button class="wl-icon" data-page="-1" aria-label="Предыдущая страница" ${state.page===1?'disabled':''}>${icon('prev')}</button>
+        <label><input aria-label="Перейти на страницу" type="number" min="1" max="${pages}" value="${state.page}" data-jump> / ${formatNum(pages)}</label>
+        <button class="wl-icon" data-page="1" aria-label="Следующая страница" ${state.page>=pages?'disabled':''}>${icon('next')}</button>`:''}
+      </div></div>`;
+  }
+  function render(ctx) {
+    clearTimeout(searchTimer);
+    const ws=ctx.workspace, advancedCount=[state.plan_id,state.assignee,state.from||state.to,state.sort!=='due'].filter(Boolean).length;
+    ctx.el.innerHTML=`<section class="wl">
+      <div class="wl-actions">
+        <label class="wl-search">${icon('search')}<input type="search" autocomplete="off" placeholder="Поиск задач" aria-label="Поиск задач" maxlength="160" value="${esc(state.q)}"></label>
+        <button class="btn wl-filter" data-toggle aria-expanded="${advanced}" aria-label="Фильтры и сортировка">${icon('filter')}<span>Фильтры</span>${advancedCount||''}</button>
+        <button class="btn primary" data-new>${icon('plus')} Задача</button>
+      </div>
+      <div class="wl-advanced" ${advanced?'':'hidden'}>
+        <label class="wl-select-state">Статус и сроки<select data-key="filter">${options(Object.entries({...labels,today:date(ctx.today)}),state.filter)}</select></label>
+        <label>Исполнитель<select data-key="assignee">${options([['','Все сотрудники'],...assignees(ctx,state.assignee).map(name=>[name,name])],state.assignee)}</select></label>
+        <label>План<select data-key="plan_id">${options([['','Все планы'],...plans(ctx,state.plan_id)],state.plan_id)}</select></label>
+        <label>Срок или контроль с<input type="date" data-key="from" value="${esc(state.from)}"></label>
+        <label>По дату<input type="date" data-key="to" value="${esc(state.to)}"></label>
+        <label>Порядок<select data-key="sort">${options(Object.entries(sorts), state.sort)}</select></label>
+        <button type="button" class="btn" data-reset>Сбросить</button>
+      </div>
+      <div class="wl-strip"><div class="wl-tabs" aria-label="Статус и сроки">${countsHtml(ctx,null)}</div>
+        <button type="button" data-reload title="Обновить список" aria-label="Обновить список" class="wl-icon">${icon('refresh')}</button></div>
+      <div class="wl-results" aria-live="polite"></div></section>`;
+    const panel=ctx.el.querySelector('.wl'), results=panel.querySelector('.wl-results'), tabs=panel.querySelector('.wl-tabs');
+    const activeTab = () => {
+      const current=tabs.querySelector('[aria-pressed="true"]');
+      if(!current)return;
+      if(current.offsetLeft<tabs.scrollLeft || current.offsetLeft+current.offsetWidth>tabs.scrollLeft+tabs.clientWidth) tabs.scrollLeft=Math.max(0,current.offsetLeft-16);
+    };
+    async function refresh(scroll=false) {
+      clearTimeout(searchTimer);
+      const ticket=++requestNo;
+      if (state.from && state.to && state.from>state.to) { results.setAttribute('aria-busy','false');results.innerHTML='<div class="wl-empty">Начальная дата позже конечной. Проверьте период.</div>';return; }
+      results.setAttribute('aria-busy','true');
+      results.innerHTML='<div class="wl-empty">Загружаем задачи…</div>';
+      try {
+        const data = await ctx.api('task.list',{...state,q:state.q.trim()});
+        if(ticket!==requestNo||!panel.isConnected)return;
+        if(!Array.isArray(data.rows)||!Number.isInteger(data.total))throw Error('Не удалось получить список задач.');
+        const pages=Math.max(1,Math.ceil(data.total/state.limit));
+        if(state.page>pages){state.page=pages;return refresh(scroll);}
+        tabs.innerHTML=countsHtml(ctx,data.counts);activeTab();
+        results.innerHTML=pageHtml(ctx,data);
+        if(scroll)panel.scrollIntoView({block:'start'});
+      } catch(error) {
+        if(ticket===requestNo) results.innerHTML=`<div class="wl-empty">${esc(error.message)}<button class="btn" data-reload>Повторить</button></div>`;
+      } finally { if(ticket===requestNo)results.setAttribute('aria-busy','false'); }
+    }
+    panel.querySelector('input[type="search"]').addEventListener('input',e=>{
+      state.q=e.target.value;state.page=1;++requestNo;
+      clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(panel.isConnected)refresh();},250);
+    });
+    panel.addEventListener('change',e=>{
+      const key=e.target.dataset.key;
+      if(key){
+        state[key]=e.target.value||null;state.page=1;
+        if(key==='filter')tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item.dataset.filter===state.filter)));
+        const n=[state.plan_id,state.assignee,state.from||state.to,state.sort!=='due'].filter(Boolean).length;
+        panel.querySelector('[data-toggle]').innerHTML=icon('filter')+'<span>Фильтры</span>'+(n||'');
+        refresh();
+      } else if(e.target.matches('[data-jump]')){
+        state.page=Math.max(1,Math.min(+e.target.max,Math.floor(+e.target.value)||1));refresh(true);
+      }
+    });
+    panel.addEventListener('click',e=>{
+      const button=e.target.closest('button');
+      if(!button||button.disabled)return;
+      const d=button.dataset;
+      if('new' in d) open(ctx,null,state.plan_id);
+      else if('toggle' in d){
+        advanced=!advanced;button.setAttribute('aria-expanded',String(advanced));panel.querySelector('.wl-advanced').hidden=!advanced;
+      } else if('reload' in d) refresh();
+      else if('reset' in d){filter('active');render(ctx);}
+      else if('filter' in d) {
+        state.filter=d.filter;state.page=1;tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+        panel.querySelector('[data-key="filter"]').value=state.filter;
+        refresh();
+      } else if('page' in d){state.page+=Number(d.page);refresh(true);}
+      else if('open' in d || 'share' in d)open(ctx,button.closest('[data-id]').dataset.id,null,'share' in d);
+    });
+    activeTab();return refresh();
+  }
+  function modal(ctx,title,content) {
+    const node=ctx.modal(title,`<div class="wl-box">${content}<div class="wl-error" role="alert" hidden></div></div>`);
+    return node.querySelector('.wl-box');
+  }
+  function showError(box,error) {
+    const banner=box.querySelector(':scope > .wl-error');
+    banner.hidden=false;banner.textContent=error?.message||'Действие не подтверждено. Откройте задачу заново.';
+    banner.scrollIntoView?.({block:'nearest'});
+  }
+  async function save(ctx,box,op,payload,next) {
+    if(box.inert)return;
+    const warning=box.querySelector(':scope > .wl-error');warning.hidden=true;
+    box.inert=true;box.setAttribute('aria-busy','true');
+    try {
+      const result=await ctx.mutate('task.'+op,payload);
+      if(!box.isConnected)return;
+      if(next)next(result);
+      else {ctx.close();ctx.toast('Задача сохранена');}
+    } catch(error) {
+      if(box.isConnected)showError(box,error);
+      else ctx.toast(error.message);
+    } finally {box.inert=false;box.removeAttribute('aria-busy');}
+  }
+  function shareMessage(t,url) {
+    const deadline=t.due_date?'Срок выполнения — '+date(t.due_date)+'.':t.followup_date?date(t.followup_date)+' согласуем дату завершения.':'Дату завершения согласуем отдельно.';
+    const instruction=t.status==='submitted'?'Результат на проверке.':(t.status==='assigned'?'Нажмите «Приступить». ':'')+'Отмечайте готовые пункты. В конце добавьте ссылку или комментарий и нажмите «Передать результат».';
+    return `${t.assignee_display}, добрый день!\n\n${t.title}\n${deadline}\n\n${instruction}\n\n${url}`;
+  }
+  async function copy(box,ctx,source,title) {
+    try {await navigator.clipboard.writeText(source.value);ctx.toast(title);}
+    catch {source.focus();source.select();showError(box,Error('Текст выделен. Выберите «Копировать» в меню устройства.'));}
+  }
+  function share(ctx,t) {
+    const box=modal(ctx,'Поделиться задачей',`
+      <div class="wl-summary"><button class="wl-back" data-back>${icon('prev')} К задаче</button><strong>${esc(t.title)}</strong></div>
+      <p class="wl-note">По ссылке доступно только это поручение. Отправьте её лично сотруднику.</p>
+      <section data-linkarea><p class="wl-note">Получаем ссылку…</p></section>
+      <details class="wl-preview" open>
+        <summary>${icon('eye')} Что увидит сотрудник ${icon('down')}</summary>
+        <p class="wl-note">Предпросмотр не отмечает ссылку открытой. Здесь можно раскрыть разделы чек-листа.</p>
+        <div class="wl-employee"></div>
+      </details>`);
+    box.querySelector('[data-back]').onclick=()=>details(ctx,t);
+    const preview=box.querySelector('.wl-employee');
+    import('./assignment.js?v=2cfc6361b8a1').then(module=>{
+      if(!box.isConnected)return;
+      const shadow=preview.attachShadow({mode:'open'});
+      shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=4a54b25464b0">
+        <div class="assignment-shell">
+          <header class="topbar"><img src="./static/favicon.svg?v=7aab92600f2a" alt="" width="24" height="24"><div class="brand">Плановик <span>COO</span></div><span class="connection saved">Сохранено</span></header>
+          <div>${module.taskMarkup(t,{preview:true})}</div>
+          <footer class="page-footer">Чтобы вернуться к поручению, откройте эту же ссылку.</footer>
+        </div>`;
+    }).catch(()=>{preview.textContent='Не удалось загрузить предпросмотр. Откройте карточку заново.';});
+    const area=box.querySelector('[data-linkarea]');
+    async function fetchLink(){
+      area.innerHTML='<p class="wl-note">Получаем ссылку…</p>';
+      try {
+        const {url}=await ctx.api('task.link',{id:t.id,version:t.version});
+        if(!box.isConnected)return;
+        if(!/^https:\/\/[^\s#?]+\/assignment\.html#token=[a-f0-9]{64}$/.test(url)||![location.origin,'https://virsarus-beep.github.io'].includes(new URL(url).origin))throw Error('Ссылка на поручение недоступна.');
+        const message=shareMessage(t,url);
+        area.innerHTML=`
+          <label class="wl-f">Ссылка сотрудника<input readonly value="${esc(url)}" spellcheck="false"></label>
+          <div class="wl-flex"><button class="btn" data-copy-link>${icon('link')} Копировать ссылку</button>
+          ${typeof navigator.share==='function'?'<button class="btn primary" data-send>'+icon('send')+' Отправить</button>':''}</div>
+          <details class="wl-text"><summary>Сообщение для отправки ${icon('down')}</summary>
+          <textarea readonly rows="6">${esc(message)}</textarea></details>
+          <button type="button" class="btn primary wl-stretch" data-copy-message>${icon('copy')} Скопировать текст со ссылкой</button>`;
+        const urlField=area.querySelector('input'), msg=area.querySelector('textarea');
+        area.querySelector('[data-copy-link]').onclick=()=>copy(box,ctx,urlField,'Ссылка скопирована');
+        area.querySelector('[data-copy-message]').onclick=async()=>{
+          if(!navigator.clipboard)area.querySelector('details').open=true;
+          await copy(box,ctx,msg,'Текст со ссылкой скопирован');
+          if(!box.querySelector('.wl-error').hidden){area.querySelector('details').open=true;msg.select();}
+        };
+        area.querySelector('[data-send]')?.addEventListener('click',async()=>{
+          try{await navigator.share({text:message});}
+          catch(error){if(error.name!=='AbortError')showError(box,Error('Выберите «Скопировать текст со ссылкой» и вставьте его в чат.'));}
+        });
+      } catch(error){
+        area.innerHTML=`<p class="wl-error">${esc(error.message)}</p><button class="btn">Повторить</button>`;
+        area.querySelector('button').onclick=fetchLink;
+      }
+    }
+    fetchLink();
+  }
+  function safeLink(text) {
+    try {const u=new URL(text);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}
+    catch{return null;}
+  }
+  function details(ctx,t,expanded) {
+    const isClosed=closed(t), review=t.status==='submitted', completed=new Set(t.completed_ids);
+    const plan=ctx.workspace.planning?.find(p=>p.id===t.plan_id);
+    const proof=safeLink(t.evidence_url);
+    const changes={id:t.id,version:t.version};
+    const canShare=!personal(t)&&!inactive(t);
+    const box=modal(ctx,'Задача',`
+      <div class="wl-flex wl-meta">${chip(t)}<span>${esc(t.assignee_display)}</span>${!isClosed?`<button class="wl-back" data-edit>${icon('edit')} Изменить</button>`:''}</div>
+      <h3 class="wl-detail-title">${esc(t.title)}</h3>
+      ${plan?`<div class="wl-note">План · ${esc(plan.title)}</div>`:''}
+      <div class="wl-dates">
+        <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
+        <div><small>Контроль</small><strong>${esc(date(t.followup_date)||'Не назначен')}</strong></div>
+        ${!isClosed?`<button class="btn" data-dates>${t.due_date?'Изменить даты':'Указать срок'}</button>`:''}
+      </div>
+      ${canShare?`<div class="wl-sendline"><button class="btn primary" data-share>${icon('send')} Поделиться</button><span>${t.first_opened_at?'Ссылка открыта '+esc(stamp(t.first_opened_at))+' МСК':'Ссылку ещё не открывали'}</span></div>`:''}
+      <div class="wl-caption">Ожидаемый результат</div>
+      <p class="wl-copy">${esc(t.purpose)}</p>
+      ${t.feedback?`<div class="wl-caption">Комментарий руководителя</div><p class="wl-copy">${esc(t.feedback)}</p>`:''}
+      ${t.comment||proof||t.submitted_at?`<section class="wl-evidence"><strong>Результат</strong> ${t.submitted_at?esc(stamp(t.submitted_at))+' МСК':''}
+        ${t.comment?`<p class="wl-copy">${esc(t.comment)}</p>`:''}${proof?`<a href="${esc(proof)}" rel="noopener noreferrer" target="_blank">Открыть подтверждение ↗</a>`:''}</section>`:''}
+      <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>${completed.size} / ${t.progress.total}</span>
+      ${t.sections.length>1?'<button class="wl-back" data-expand>Раскрыть все</button>':''}</div>
+      <div class="wl-groups">
+      ${t.sections.map((s,i)=>`<details data-section="${esc(s.id)}" ${expanded?expanded.has(s.id)?'open':'':!i?'open':''}>
+        <summary><strong>${esc(s.title)}</strong><span>${s.items.filter(item=>completed.has(item.id)).length} / ${s.items.length}</span>${icon('down')}</summary>
+        ${s.items.map(item=>`<label class="wl-item"><input type="checkbox" value="${esc(item.id)}" ${completed.has(item.id)?'checked':''} ${isClosed?'disabled':''}><span>${esc(item.text)}</span></label>`).join('')}
+        </details>`).join('')}</div>
+      <div class="wl-decision" hidden></div>
+      <div class="wl-foot">
+        ${!review&&t.status!=='archived'?'<button class="wl-back" data-status="archived">В архив</button>':''}
+        ${review?'<button class="btn" data-status="in_progress">На доработку</button>':''}
+        ${inactive(t)?'<button class="btn primary" data-status="in_progress">Вернуть в работу</button>':`
+        ${t.status==='assigned'?'<button class="btn" data-status="in_progress">В работу</button>':''}
+        <button class="btn primary" data-status="done">${icon('check')}${review?'Принять':'Завершить'}</button>`}
+      </div>`);
+    box.querySelector('[data-edit]')?.addEventListener('click',()=>edit(ctx,t));
+    box.querySelector('[data-dates]')?.addEventListener('click',()=>edit(ctx,t,null,true));
+    box.querySelector('[data-share]')?.addEventListener('click',()=>share(ctx,t));
+    const groups=box.querySelector('.wl-groups');
+    const toggle=box.querySelector('[data-expand]');
+    function toggleLabel() {if(toggle)toggle.textContent=groups.querySelector('details:not([open])')?'Раскрыть все':'Свернуть все';}
+    toggleLabel();groups.addEventListener('toggle',toggleLabel,true);
+    toggle?.addEventListener('click',()=>{
+      const toOpen=!!groups.querySelector('details:not([open])');
+      groups.querySelectorAll('details').forEach(el=>{el.open=toOpen;});toggleLabel();
+    });
+    groups.addEventListener('change',async e=>{
+      if(isClosed||!e.target.matches('input[type="checkbox"]'))return;
+      const marked=Array.from(groups.querySelectorAll('input:checked'),el=>el.value);
+      const visible=new Set(Array.from(groups.querySelectorAll('details[open]'),el=>el.dataset.section));
+      const control=e.target, offset=control.getBoundingClientRect().top;
+      await save(ctx,box,'progress',{...changes,completed_ids:marked},({task})=>{
+        if(!task?.sections){open(ctx,t.id);return;}
+        const next=details(ctx,task,visible);
+        const focus=Array.from(next.querySelectorAll('.wl-item input')).find(el=>el.value===control.value);
+        if(focus){
+          focus.focus({preventScroll:true});
+          let scroller=focus.parentElement;
+          while(scroller && scroller!==document.body) {
+            if(scroller.scrollHeight>scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)){
+              scroller.scrollTop+=focus.getBoundingClientRect().top-offset;break;
+            }
+            scroller=scroller.parentElement;
+          }
+        }
+      });
+      if(box.isConnected)control.checked=completed.has(control.value);
+    });
+    const panel=box.querySelector('.wl-decision');
+    function update(status,feedback) {
+      save(ctx,box,'status',{...changes,status,...(feedback?{feedback}:{})},()=>{
+        ctx.close();ctx.toast(status==='done'?(review?'Результат принят':'Задача выполнена'):status==='archived'?'Задача в архиве':review?'Задача возвращена на доработку':'Задача в работе');
+      });
+    }
+    box.querySelectorAll('[data-status]').forEach(button=>button.onclick=()=>{
+      const status=button.dataset.status, revise=review&&status==='in_progress', archive=status==='archived';
+      const finishAll=status==='done'&&completed.size<t.progress.total;
+      if(!revise&&!archive&&!finishAll&&!review)return update(status);
+      panel.hidden=false;box.querySelector('.wl-foot').hidden=true;
+      panel.innerHTML=`${revise ? '<label class="wl-f">Что нужно доработать<textarea maxlength="2000" rows="3" required></textarea></label>' : archive ? 'Переместить задачу в архив? Её можно будет вернуть в работу.' : finishAll ? 'В чек-листе остались невыполненные пункты. Подтвердите, что работа выполнена полностью.' : 'Подтверждаете приёмку результата?'}
+        <div class="wl-flex"><button class="btn" data-cancel>Отмена</button>
+        <button class="btn primary" data-confirm>${revise?'Вернуть на доработку':archive?'В архив':finishAll?'Завершить и отметить все':'Принять результат'}</button></div>`;
+      panel.querySelector('textarea')?.focus();panel.scrollIntoView({block:'nearest'});
+      panel.querySelector('[data-cancel]').onclick=()=>{panel.hidden=true;box.querySelector('.wl-foot').hidden=false;};
+      panel.querySelector('[data-confirm]').onclick=()=>{
+        const feedback=panel.querySelector('textarea')?.value.trim();
+        if(revise&&!feedback)return showError(box,Error('Напишите, что сотруднику нужно исправить.'));
+        update(status,feedback);
+      };
+    });
+    return box;
+  }
+  function sectionForm(s,completed,index) {
+    const locked=s.items.filter(i=>completed.has(i.id)), editable=s.items.filter(i=>!completed.has(i.id));
+    return `<div class="wl-section" data-index="${index}">
+      <div class="wl-flex"><input type="text" aria-label="Название раздела" data-heading maxlength="200" required value="${esc(s.title)}">
+        ${!locked.length?`<button type="button" class="wl-icon" data-remove aria-label="Убрать раздел" title="Убрать раздел">${icon('x')}</button>`:''}</div>
+      ${locked.map(i=>`<div class="wl-locked">${icon('check')}${esc(i.text)}</div>`).join('')}
+      <textarea data-items rows="${Math.max(2,Math.min(editable.length+1,7))}" aria-label="Пункты раздела" placeholder="По одному пункту на строку">${esc(editable.map(item=>item.text).join('\n'))}</textarea>
+    </div>`;
+  }
+  function compileSections(form,t,completed) {
+    const previous=t?.sections||[], seen=new Set(), sections=[];
+    let count=0;
+    for(const block of form.querySelectorAll('.wl-section')){
+      const s=previous[Number(block.dataset.index)], old=s?.items||[];
+      const title=block.querySelector('[data-heading]').value.trim();
+      const lines=block.querySelector('[data-items]').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+      if(!title)throw Error('Укажите название раздела чек-листа.');
+      if(lines.some(x=>x.length>2000))throw Error('Сократите каждый пункт до 2 000 знаков.');
+      const additions=lines.map(text=>{
+        const item=old.find(i=>!completed.has(i.id)&&!seen.has(i.id)&&i.text===text);
+        if(item){seen.add(item.id);return item;}
+        return {id:'i'+crypto.randomUUID(),text};
+      });
+      const items=[];
+      for (const item of old) {
+        if(completed.has(item.id))items.push(item);
+        else if(additions.length)items.push(additions.shift());
+      }
+      items.push(...additions);
+      if(!items.length)throw Error('Добавьте хотя бы один пункт в раздел «'+title+'».');
+      count+=items.length;
+      sections.push({id:s?.id||'s'+crypto.randomUUID(),title,items});
+    }
+    if(!sections.length||sections.length>12)throw Error('В задаче должно быть от 1 до 12 разделов.');
+    if(count>100)throw Error('В одной задаче может быть до 100 пунктов.');
+    return sections;
+  }
+  function edit(ctx,t,planId,datesOnly=false) {
+    const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
+    const sections=t?.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
+    const locked=!!(t?.started_at||completed.size||t?.status==='in_progress');
+    const box=modal(ctx,datesOnly?'Срок и контроль':t?'Изменить задачу':'Новая задача',`
+      <form class="wl-form">
+      ${!datesOnly?`
+        <label class="wl-f">Задача<input maxlength="200" name="title" value="${esc(t?.title)}" required placeholder="Какой результат нужен?"></label>
+        <div class="wl-pair">
+          <label class="wl-f">Исполнитель<select name="assignee_display" ${locked?'disabled':''}>${options(assignees(ctx,current).map(n=>[n,n]),current)}</select></label>
+          <label class="wl-f">План<select name="plan_id">${options([['','Без плана'],...plans(ctx,plan)],plan)}</select></label>
+        </div>
+        <p data-transfer class="wl-note" hidden>После смены исполнителя прежняя ссылка перестанет работать. Передайте новую ссылку назначенному сотруднику.</p>
+        <label class="wl-f">Ожидаемый результат<textarea rows="3" maxlength="4000" required name="purpose" placeholder="Что передать на проверку и как вы это оцените">${esc(t?.purpose)}</textarea></label>`:`<strong>${esc(t.title)}</strong><p class="wl-note">${esc(t.assignee_display)}</p>`}
+      <div class="wl-pair">
+        <label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>
+        <label class="wl-f">Дата контроля<input type="date" name="followup_date" value="${esc(t?.followup_date)}"></label>
+      </div>
+      <p class="wl-note" data-control></p>
+      ${datesOnly?'':`
+        <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>Один пункт на строку</span></div>
+        ${completed.size?'<p class="wl-note">Чтобы изменить выполненный пункт, сначала снимите отметку в карточке.</p>':''}
+        <div class="wl-edit-sections">${sections.map((s,i)=>sectionForm(s,completed,i)).join('')}</div>
+        <button type="button" class="wl-back" data-add>${icon('plus')} Раздел</button>`}
+      <div class="wl-foot"><button type="button" class="btn" data-cancel>Отмена</button>
+      <button type="submit" class="btn primary">${t?'Сохранить':'Создать задачу'}</button></div>
+      </form>`);
+    const form=box.querySelector('form'), f=form.elements;
+    box.querySelector('[data-cancel]').onclick=()=>t?details(ctx,t):ctx.close();
+    const control=box.querySelector('[data-control]');
+    const explain=()=>{control.textContent=f.followup_date.value?
+      (f.followup_date.value>ctx.today?'Напоминание в MAX — '+date(f.followup_date.value)+', 09:00 МСК. ':'Дата контроля будет видна в календаре. ')+(!f.due_date.value?'Срок выполнения согласуете отдельно.':'')
+      : 'Если срок пока неизвестен, укажите, когда уточнить готовность.';};
+    explain();
+    f.due_date.onchange=()=>{
+      if(t&&!t.due_date&&f.due_date.value&&t.followup_date&&f.followup_date.value===t.followup_date){
+        f.followup_date.value='';control.textContent='Предыдущая дата согласования снята. При необходимости укажите новую дату контроля.';return;
+      }
+      explain();
+    };
+    f.followup_date.onchange=explain;
+    if(!datesOnly){
+      f.assignee_display.onchange=()=>{box.querySelector('[data-transfer]').hidden=!t||f.assignee_display.value===current;};
+      const editor=box.querySelector('.wl-edit-sections');
+      box.querySelector('[data-add]').onclick=()=>{
+        if(editor.childElementCount>=12)return showError(box,Error('В чек-листе может быть до 12 разделов.'));
+        editor.insertAdjacentHTML('beforeend',sectionForm({title:'',items:[]},completed,-1));
+        editor.lastElementChild.querySelector('[data-heading]').focus();
+      };
+      editor.onclick=e=>{
+        const target=e.target.closest('[data-remove]');if(!target)return;
+        if(editor.childElementCount===1)return showError(box,Error('Оставьте хотя бы один раздел.'));
+        const section=target.closest('.wl-section');
+        if(!section.querySelector('textarea').value.trim()||root.confirm('Убрать раздел и его пункты из формы?'))section.remove();
+      };
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      try{
+        const payload={...(t?{id:t.id,version:t.version}:{}),
+          title:datesOnly?t.title:f.title.value.trim(),purpose:datesOnly?t.purpose:f.purpose.value.trim(),
+          assignee_display:datesOnly?t.assignee_display:f.assignee_display.value,
+          plan_id:datesOnly?t.plan_id||null:f.plan_id.value||null,due_date:f.due_date.value||null,followup_date:f.followup_date.value||null,
+          sections:datesOnly?t.sections:compileSections(form,t,completed)};
+        if(!payload.title||!payload.purpose)throw Error('Укажите задачу и ожидаемый результат.');
+        save(ctx,box,'save',payload,({task})=>{
+          ctx.toast(t?'Изменения сохранены':'Задача создана');
+          if(task?.sections)details(ctx,task);
+          else if(task?.id)open(ctx,task.id);
+          else ctx.close();
+        });
+      } catch(error){showError(box,error);}
+    };
+  }
+  async function open(ctx,id,planId,sharing=false) {
+    if(!id)return edit(ctx,null,planId);
+    const box=modal(ctx,'Задача','<p class="wl-note">Открываем задачу…</p>');
+    try{
+      const {task}=await ctx.api('task.get',{id});
+      if(!box.isConnected)return;
+      if(!task||!Array.isArray(task.sections))throw Error('Карточка недоступна.');
+      if(sharing&&!personal(task)&&!inactive(task))share(ctx,task);
+      else details(ctx,task);
+    } catch(error){
+      if(!box.isConnected)return;
+      box.querySelector('.wl-note').textContent='Не удалось открыть задачу.';
+      showError(box,error);
+    }
+  }
+  root.Worklist={render,open,filter};
+  if(typeof module!=='undefined'&&module.exports)module.exports={shareMessage,compileSections,row,pageHtml,filter,render};
+})(globalThis);

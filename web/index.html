@@ -1,23 +1,19 @@
 <!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#0B2940">
-    <meta name="referrer" content="no-referrer">
-    <meta name="description" content="Рабочее пространство COO: обязательства, планы, отчёты и подтверждённые результаты.">
-    <title>DAYA — управление результатом</title>
-    <meta name="robots" content="noindex, nofollow">
-    <link rel="stylesheet" href="./static/styles.css?v=01bc0c7cd755">
-    <script defer src="./static/cloud-workspace.js?v=e08b9203b133"></script>
-    <script defer src="./static/workspace-data.js?v=ea230ff354c6"></script>
-    <script defer src="./static/local-api.js?v=96c1c80d217a"></script>
-    <script type="module" src="./static/app.js?v=7a955d8ddd44"></script>
-  </head>
-  <body>
-    <div id="app"><div class="boot-screen"><div class="brand-mark">D<span>AYA</span></div><p>Открываем рабочее пространство…</p><div class="loading-line"></div></div></div>
-    <div id="modal-root"></div>
-    <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
-    <noscript>Для работы приложения включите JavaScript в браузере.</noscript>
-  </body>
-</html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2940"><meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src https://zoctuhhxmobxzzgqgmtn.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Плановик COO</title>
+<link rel="icon" href="./static/favicon.svg?v=7aab92600f2a" type="image/svg+xml">
+<link rel="stylesheet" href="./static/planner.css?v=fa699e3e048e">
+<link rel="stylesheet" href="./static/agenda.css?v=71c9f248a459">
+<link rel="stylesheet" href="./static/worklist.css?v=1a440b24fbfb">
+<link rel="stylesheet" href="./static/roadmap.css?v=bb55b17b70a3">
+<script defer src="./static/agenda.js?v=3a33efab9c84"></script><script defer src="./static/worklist.js?v=c7817389d094"></script>
+<script defer src="./static/roadmap.js?v=ce5b1f148d14"></script><script defer src="./static/planner.js?v=d22d76466ea0"></script>
+</head><body>
+<div id="shell"><div class="start"><img src="./static/favicon.svg?v=7aab92600f2a" width="46" height="46" alt=""><h1>Плановик COO</h1><p role="status">Открываем рабочее пространство…</p></div></div>
+<dialog id="sheet" aria-labelledby="modal-heading"></dialog><div id="toast" role="status" hidden></div>
+<noscript>Для работы плановика включите JavaScript.</noscript>
+</body></html>

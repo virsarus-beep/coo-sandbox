@@ -1,6 +1,6 @@
 export const API_BASE = 'https://zoctuhhxmobxzzgqgmtn.supabase.co/functions/v1/coo-tasks';
 const TOKEN = /^[a-f0-9]{64}$/;
-const STATUSES = {assigned: 'Назначено', in_progress: 'В работе', submitted: 'На проверке'};
+const STATUSES = {assigned: 'Назначено', in_progress: 'В работе', submitted: 'На проверке', done: 'Выполнено', archived: 'В архиве'};
 
 export function extractToken(fragment) {
   const match = typeof fragment === 'string' && /^#token=([a-f0-9]{64})$/.exec(fragment);
@@ -82,7 +82,7 @@ const esc = escapeText;
 const initials = name => String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
 export function taskMarkup(task, ui = {}) {
   validateTask(task);
-  const completed = new Set(task.completed_ids), editable = task.status === 'in_progress' && !ui.busy && !ui.needsRefresh;
+  const completed = new Set(task.completed_ids), editable = task.status === 'in_progress' && !ui.busy && !ui.needsRefresh && !ui.preview;
   const disabled = editable ? '' : ' disabled';
   const checklistDisabled = editable && !ui.draftConflict ? '' : ' disabled';
   const comment = ui.comment ?? task.comment ?? '', evidence = ui.evidence ?? task.evidence_url ?? '';
@@ -93,10 +93,60 @@ export function taskMarkup(task, ui = {}) {
     const done = section.items.filter(item => completed.has(item.id)).length;
     return `<details class="section" data-section="${esc(section.id)}"${openSections.has(section.id) ? ' open' : ''}><summary><span class="section-index">${String(index + 1).padStart(2, '0')}</span><span class="section-title">${esc(section.title)}</span><span class="section-count">${done} / ${section.items.length}</span><span class="chevron" aria-hidden="true"></span></summary><div class="items">${section.items.map(item => `<label class="item${completed.has(item.id) ? ' checked' : ''}"><input type="checkbox" data-item="${esc(item.id)}"${completed.has(item.id) ? ' checked' : ''}${checklistDisabled}><span>${esc(item.text)}</span></label>`).join('')}</div></details>`;
   }).join('');
-  const report = task.status === 'in_progress' ? `<section class="report-card"><h2>Результат работы</h2><p>Коротко опишите результат или добавьте ссылку на подтверждение.</p><label class="report-field"><span>Комментарий</span><textarea id="report-comment" maxlength="8000" rows="3" placeholder="Что сделано и где посмотреть результат"${disabled}>${esc(comment)}</textarea></label><label class="report-field"><span>Ссылка на результат</span><input id="report-evidence" type="url" inputmode="url" maxlength="2048" autocomplete="off" placeholder="https://…" value="${esc(evidence)}"${disabled}></label><div class="report-actions"><button class="button button-quiet" data-action="save"${disabled}>Сохранить комментарий</button></div></section>` : task.status === 'submitted' ? `<section class="report-card"><div class="submitted-label">Результат передан руководителю</div><h2>Ожидает приёмки</h2><p>${esc(formatDateTime(task.submitted_at))}</p>${task.comment ? `<div class="submitted-result">${esc(task.comment)}</div>` : ''}${safeEvidence(task.evidence_url) ? `<a class="evidence-link" href="${esc(safeEvidence(task.evidence_url))}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Посмотреть подтверждение ↗</a>` : ''}</section>` : '';
-  const action = task.status === 'assigned' ? `<section class="action-bar"><div class="action-copy"><strong>Готовы приступить?</strong>Начало работы будет видно руководителю.</div><button class="button button-primary" data-action="start"${ui.busy || ui.needsRefresh ? ' disabled' : ''}>Приступить</button></section>` : task.status === 'in_progress' ? `<section class="action-bar"><div class="action-copy"><strong>Передать результат</strong>Отметьте все пункты и добавьте комментарий или ссылку. Руководитель проверит выполненную работу.</div><button id="submit-result" class="button button-primary" data-action="submit"${canSubmit ? '' : ' disabled'}>Передать результат</button></section>` : '';
-  const notice = ui.notice ? `<div class="notice ${ui.noticeKind === 'error' ? 'error' : ui.noticeKind === 'success' ? 'success' : ''}" role="${ui.noticeKind === 'error' ? 'alert' : 'status'}">${esc(ui.notice)}${ui.needsRefresh ? '<br><button class="button button-secondary" data-action="refresh">Проверить сохранение</button>' : ''}</div>` : '';
-  return `<section class="hero"><div class="hero-top"><span class="eyebrow">План и результат</span><span class="status ${esc(task.status)}">${STATUSES[task.status]}</span></div><h1>${esc(task.title)}</h1><div class="assignee"><span class="avatar" aria-hidden="true">${esc(initials(task.assignee_display))}</span><div><small>Ответственный</small>${esc(task.assignee_display)}</div></div></section>${notice}<section class="summary-card"><div class="field-label">Ожидаемый результат</div><p class="purpose">${esc(task.purpose)}</p><div class="dates"><div><div class="field-label">Срок выполнения</div><div class="date-value${task.due_date ? '' : ' unspecified'}">${esc(formatDate(task.due_date) || 'Срок согласуется')}</div></div><div><div class="field-label">Контроль</div><div class="date-value${task.followup_date ? '' : ' unspecified'}">${esc(formatDate(task.followup_date) || 'Не назначен')}</div></div></div></section><section class="checklist-card"><div class="checklist-heading"><div class="section-topline"><h2>Пункты чек-листа</h2><span class="total-count">${task.progress.completed} / ${task.progress.total}</span></div><progress class="progress" max="${Math.max(1, task.progress.total)}" value="${task.progress.completed}" aria-label="Выполненные пункты чек-листа">${task.progress.completed} / ${task.progress.total}</progress></div>${task.status === 'assigned' ? '<p class="section-help">Нажмите «Приступить», чтобы отмечать выполненные пункты.</p>' : ''}${sections}</section>${report}${action}`;
+  const fresh = task.status === 'assigned', working = task.status === 'in_progress';
+  const review = task.status === 'submitted', accepted = task.status === 'done';
+  const proof = safeEvidence(task.evidence_url);
+  const report = working ? `
+    <section class="report-card">
+      <h2>Результат работы</h2>
+      <label class="report-field"><span>Комментарий</span><textarea id="report-comment" maxlength="8000" rows="3" placeholder="Что сделано и где посмотреть результат"${disabled}>${esc(comment)}</textarea></label>
+      <label class="report-field"><span>Ссылка на результат</span><input id="report-evidence" type="url" inputmode="url" maxlength="2048" autocomplete="off" placeholder="https://…" value="${esc(evidence)}"${disabled}></label>
+      <div class="report-actions"><button class="button button-quiet" data-action="save"${disabled}>Сохранить комментарий</button></div>
+    </section>` : review || accepted ? `
+    <section class="report-card">
+      ${review ? '<div class="submitted-label">Результат передан руководителю</div>' : ''}
+      <h2>${review ? 'Ожидает приёмки' : 'Задача выполнена'}</h2>
+      <p>${esc(formatDateTime(task.submitted_at))}</p>
+      ${task.comment ? `<div class="submitted-result">${esc(task.comment)}</div>` : ''}
+      ${proof ? `<a class="evidence-link" href="${esc(proof)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Посмотреть подтверждение ↗</a>` : ''}
+    </section>` : '';
+  const instructions = fresh || working ? `
+    <details class="instructions"${fresh ? ' open' : ''}>
+      <summary>Как выполнить поручение<span class="chevron" aria-hidden="true"></span></summary>
+      <ol>
+        <li>Нажмите «Приступить». Руководитель увидит начало работы.</li>
+        <li>Открывайте разделы и отмечайте готовые пункты. Отметки сохраняются автоматически.</li>
+        <li>Когда все пункты готовы, добавьте комментарий или ссылку и нажмите «Передать результат».</li>
+      </ol>
+    </details>` : '';
+  const start = fresh ? `
+    <button class="button button-primary start" data-action="start"${ui.busy || ui.needsRefresh || ui.preview ? ' disabled' : ''}>Приступить</button>` : '';
+  const submit = working ? `
+    <section class="action-bar">
+      <div class="action-copy">${allDone ? 'Укажите комментарий или ссылку для проверки.' : 'Отметьте все пункты и добавьте комментарий или ссылку.'}</div>
+      <button id="submit-result" class="button button-primary" data-action="submit"${canSubmit ? '' : ' disabled'}>Передать результат</button>
+    </section>` : '';
+  const notice = ui.notice && ui.noticeKind !== 'success' ? `<div class="notice ${ui.noticeKind === 'error' ? 'error' : ''}" role="${ui.noticeKind === 'error' ? 'alert' : 'status'}">${esc(ui.notice)}${ui.needsRefresh ? '<br><button class="button button-secondary" data-action="refresh">Проверить сохранение</button>' : ''}</div>` : '';
+  return `
+    <section class="hero">
+      <div class="hero-top"><div class="assignee"><span class="avatar" aria-hidden="true">${esc(initials(task.assignee_display))}</span>${esc(task.assignee_display)}</div><span class="status ${esc(task.status)}">${STATUSES[task.status]}</span></div>
+      <h1>${esc(task.title)}</h1>
+      <div class="dates"><div><div class="field-label">Срок выполнения</div><div class="date-value">${esc(formatDate(task.due_date) || 'Срок согласуется')}</div></div><div><div class="field-label">Контроль</div><div class="date-value">${esc(formatDate(task.followup_date) || 'Не назначен')}</div></div></div>
+    </section>
+    ${notice}
+    <section class="summary-card">
+      <div class="field-label">Ожидаемый результат</div>
+      <p class="purpose">${esc(task.purpose)}</p>
+      ${task.feedback ? `<p class="revision"><strong>Комментарий руководителя</strong><br>${esc(task.feedback)}</p>` : ''}
+      ${instructions}${start}
+    </section>
+    <section class="checklist-card">
+      <div class="checklist-heading">
+        <div class="section-topline"><h2>Пункты чек-листа</h2><span class="total-count">${task.progress.completed} / ${task.progress.total}</span></div>
+        <progress class="progress" max="${Math.max(1, task.progress.total)}" value="${task.progress.completed}" aria-label="Выполненные пункты чек-листа">${task.progress.completed} / ${task.progress.total}</progress>
+      </div>
+      ${sections}
+    </section>${report}${submit}`;
 }
 
 export function startAssignmentPage(documentObject = document, locationObject = location) {
@@ -120,7 +170,7 @@ export function startAssignmentPage(documentObject = document, locationObject = 
     const changedEvidence = state.evidence !== (state.task?.evidence_url || '');
     state.task = task;
     if (!state.openSections) state.openSections = new Set(task.sections.length ? [task.sections[0].id] : []);
-    if (!keepDraft || task.status === 'submitted') { state.comment = task.comment || ''; state.evidence = task.evidence_url || ''; state.dirty = false; }
+    if (!keepDraft || task.status !== 'in_progress') { state.comment = task.comment || ''; state.evidence = task.evidence_url || ''; state.dirty = false; }
     else {
       if (!changedComment) state.comment = task.comment || '';
       if (!changedEvidence) state.evidence = task.evidence_url || '';
@@ -211,6 +261,11 @@ export function startAssignmentPage(documentObject = document, locationObject = 
     section.open ? state.openSections.add(section.dataset.section) : state.openSections.delete(section.dataset.section);
   }, true);
   const pageWindow = documentObject.defaultView || globalThis.window;
+  pageWindow?.addEventListener('beforeunload', event => {
+    if (!state.task || !state.dirty && !state.busy) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
   pageWindow?.addEventListener('hashchange', () => {
     if (extractToken(locationObject.hash) === token) return;
     inaccessible();
@@ -219,4 +274,4 @@ export function startAssignmentPage(documentObject = document, locationObject = 
   load();
   return {state, load};
 }
-if (typeof document !== 'undefined') startAssignmentPage();
+if (typeof document !== 'undefined' && document.getElementById('assignment')) startAssignmentPage();
