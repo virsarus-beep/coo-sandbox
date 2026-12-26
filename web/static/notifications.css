@@ -9,16 +9,16 @@
 .nt-device h2{font-size:15px;letter-spacing:-.02em}
 .nt-device header p,#notify-status{font-size:12px;line-height:1.42;color:#c9dce6;margin-top:3px}
 .nt-actions{gap:8px;margin-top:13px;flex-wrap:wrap}
-.nt-panel .btn{min-height:42px}
+.nt-panel .btn{min-height:44px}
 .nt-actions .btn{flex:1 1 176px;background:#79ebd6;color:#0b2940;border:none;padding:9px 7px}
 .nt-actions .btn:hover{background:#9df2e3}
-#notify-disable{min-height:42px;padding:4px 2px;color:#d5e5ee;font-size:12px}
+#notify-disable{min-height:44px;padding:4px 2px;color:#d5e5ee;font-size:12px}
 #notify-disable:hover{text-decoration:underline}
 #notify-status{margin-top:11px;color:#9af3df}
 #notify-status:empty{display:none}
 #notify-status.nt-warning{color:#ffd799}
 #notify-help{padding-inline:13px;color:var(--muted);font-size:13px}
-#notify-help summary{display:flex;align-items:center;min-height:42px;justify-content:space-between;font-weight:700;color:var(--teal);gap:8px;list-style:none}
+#notify-help summary{display:flex;align-items:center;min-height:44px;justify-content:space-between;font-weight:700;color:var(--teal);gap:8px;list-style:none}
 #notify-help summary::-webkit-details-marker{display:none}
 #notify-help summary::after{content:'';border:solid currentColor;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:rotate(45deg);margin-right:3px}
 #notify-help[open] summary::after{transform:rotate(225deg)}

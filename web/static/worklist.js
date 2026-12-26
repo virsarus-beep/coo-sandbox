@@ -25,11 +25,11 @@
   const closed = task => inactive(task) || task.status === 'submitted';
   const personal = task => task.assignee_display === 'Я';
   const initial = () => ({filter:'active',plan_id:null,assignee:null,q:'',from:null,to:null,sort:'due',page:1,limit:25});
-  let state = initial(), requestNo = 0, searchTimer, advanced = false;
+  let state = initial(), requestNo = 0, searchTimer, lastCategory='active';
   function filter(status,planId) {
     clearTimeout(searchTimer);
     state = {...initial(),filter:status==='review'?'submitted':Object.hasOwn(labels,status)?status:'active',plan_id:planId||null};
-    advanced = !!state.plan_id;
+    lastCategory=quick(state.filter)?'active':state.filter;
     ++requestNo;
   }
   function options(entries,selected) {
@@ -43,8 +43,47 @@
     if (current && !rows.some(([id])=>id===current)) rows.push([current,'Связанный план']);
     return rows;
   }
-  function countsHtml(ctx, counts) {
-    return Object.entries(labels).map(([v,label])=>`<button type="button" class="wl-tab" aria-pressed="${v===state.filter}" data-filter="${v}">${v==='today'?esc(date(ctx.today)):label}${Number.isInteger(counts?.[v])?` <span>${formatNum(counts[v])}</span>`:''}</button>`).join('');
+  const quick = id => id==='today'||id==='control';
+  function categories(counts,today) {
+    return Object.entries(labels).map(([id,label])=>({
+      id, label:id==='today'?'Сегодня · '+date(today):id==='all'?'Все без архива':label,
+      count:counts?.[id],danger:id==='overdue'&&counts?.overdue>0
+    }));
+  }
+  function views() {
+    const current=state.filter;
+    return `<button type="button" class="view-picker" aria-haspopup="dialog" aria-pressed="${!quick(current)}" data-choose>${labels[lastCategory]}</button>
+      <button type="button" class="btn wl-quick" data-filter="today" aria-pressed="${current==='today'}">Сегодня</button>
+      <button type="button" class="btn wl-quick" data-filter="control" aria-pressed="${current==='control'}">Контроль</button>`;
+  }
+  function filterButton() {
+    const n=[state.plan_id,state.assignee,state.from||state.to,state.sort!=='due'].filter(Boolean).length;
+    return `${icon('filter')}<span>Фильтры</span>${n?`<b>${n}</b>`:''}`;
+  }
+  function preferences(ctx,apply) {
+    const box=ctx.modal('Фильтры и сортировка',`<form class="wl-box wl-filters">
+      <label class="wl-f">Исполнитель<select name="assignee">${options([['','Все сотрудники'],...assignees(ctx,state.assignee).map(name=>[name,name])],state.assignee)}</select></label>
+      <label class="wl-f">План<select name="plan_id">${options([['','Все планы'],...plans(ctx,state.plan_id)],state.plan_id)}</select></label>
+      <fieldset><legend>Срок выполнения или дата контроля</legend>
+        <div><label class="wl-f">С<input type="date" name="from" value="${esc(state.from)}"></label>
+        <label class="wl-f">По<input type="date" name="to" value="${esc(state.to)}"></label></div>
+      </fieldset>
+      <label class="wl-f">Порядок<select name="sort">${options(Object.entries(sorts), state.sort)}</select></label>
+      <p class="err" role="alert"></p>
+      <div class="wl-filter-actions"><button type="button" class="btn" data-clear>Сбросить</button>
+      <button type="submit" class="btn primary">Применить</button></div>
+    </form>`);
+    const form=box.querySelector('form');
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const f=Object.fromEntries(new FormData(form));
+      if(f.from&&f.to&&f.from>f.to){
+        form.querySelector('.err').textContent='Начальная дата позже конечной. Проверьте период.';
+        return;
+      }
+      apply({plan_id:f.plan_id||null,assignee:f.assignee||null,from:f.from||null,to:f.to||null,sort:f.sort});
+    };
+    form.querySelector('[data-clear]').onclick=()=>apply({plan_id:null,assignee:null,from:null,to:null,sort:'due'});
   }
   function chip(t) { return `<span class="wl-chip wl-${esc(t.status)}">${esc(names[t.status]||'—')}</span>`; }
   function row(t,today) {
@@ -77,31 +116,25 @@
   }
   function render(ctx) {
     clearTimeout(searchTimer);
-    const ws=ctx.workspace, advancedCount=[state.plan_id,state.assignee,state.from||state.to,state.sort!=='due'].filter(Boolean).length;
     ctx.el.innerHTML=`<section class="wl">
-      <div class="wl-actions">
-        <label class="wl-search">${icon('search')}<input type="search" autocomplete="off" placeholder="Поиск задач" aria-label="Поиск задач" maxlength="160" value="${esc(state.q)}"></label>
-        <button class="btn wl-filter" data-toggle aria-expanded="${advanced}" aria-label="Фильтры и сортировка">${icon('filter')}<span>Фильтры</span>${advancedCount||''}</button>
-        <button class="btn primary" data-new>${icon('plus')} Задача</button>
+      <div class="wl-toolbar">
+        <div class="wl-actions">
+          <label class="wl-search">${icon('search')}<input type="search" autocomplete="off" placeholder="Поиск задач" aria-label="Поиск задач" maxlength="160" value="${esc(state.q)}"></label>
+          <button type="button" class="btn wl-filter" data-toggle aria-haspopup="dialog">${filterButton()}</button>
+        </div>
+        <div class="wl-tabs" role="group" aria-label="Статус и сроки">${views()}</div>
       </div>
-      <div class="wl-advanced" ${advanced?'':'hidden'}>
-        <label class="wl-select-state">Статус и сроки<select data-key="filter">${options(Object.entries({...labels,today:date(ctx.today)}),state.filter)}</select></label>
-        <label>Исполнитель<select data-key="assignee">${options([['','Все сотрудники'],...assignees(ctx,state.assignee).map(name=>[name,name])],state.assignee)}</select></label>
-        <label>План<select data-key="plan_id">${options([['','Все планы'],...plans(ctx,state.plan_id)],state.plan_id)}</select></label>
-        <label>Срок или контроль с<input type="date" data-key="from" value="${esc(state.from)}"></label>
-        <label>По дату<input type="date" data-key="to" value="${esc(state.to)}"></label>
-        <label>Порядок<select data-key="sort">${options(Object.entries(sorts), state.sort)}</select></label>
-        <button type="button" class="btn" data-reset>Сбросить</button>
-      </div>
-      <div class="wl-strip"><div class="wl-tabs" aria-label="Статус и сроки">${countsHtml(ctx,null)}</div>
-        <button type="button" data-reload title="Обновить список" aria-label="Обновить список" class="wl-icon">${icon('refresh')}</button></div>
       <div class="wl-results" aria-live="polite"></div></section>`;
     const panel=ctx.el.querySelector('.wl'), results=panel.querySelector('.wl-results'), tabs=panel.querySelector('.wl-tabs');
-    const activeTab = () => {
-      const current=tabs.querySelector('[aria-pressed="true"]');
-      if(!current)return;
-      if(current.offsetLeft<tabs.scrollLeft || current.offsetLeft+current.offsetWidth>tabs.scrollLeft+tabs.clientWidth) tabs.scrollLeft=Math.max(0,current.offsetLeft-16);
-    };
+    let counts;
+    function setView(next) {
+      if(!panel.isConnected||!Object.hasOwn(labels,next))return;
+      if(!quick(next))lastCategory=next;
+      state.filter=next;state.page=1;
+      tabs.innerHTML=views();
+      tabs.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+      refresh();
+    }
     let rendered='',pending=false;
     ctx.refreshTasks=()=>panel.isConnected&&!pending&&!ctx.editing?.()?refresh(false,true):undefined;
     async function refresh(scroll=false,background=false) {
@@ -122,7 +155,7 @@
         const key=JSON.stringify([ctx.today,state.page,state.filter,data]);
         if(background&&rendered===key)return;
         rendered=key;
-        tabs.innerHTML=countsHtml(ctx,data.counts);activeTab();
+        counts=data.counts;
         results.innerHTML=pageHtml(ctx,data);
         if(scroll)panel.scrollIntoView({block:'start'});
       } catch(error) {
@@ -131,18 +164,11 @@
       } finally { if(ticket===requestNo){pending=false;results.setAttribute('aria-busy','false');} }
     }
     panel.querySelector('input[type="search"]').addEventListener('input',e=>{
-      state.q=e.target.value;state.page=1;++requestNo;pending=true;
+      state.q=e.target.value;state.page=1;++requestNo;pending=true;counts=undefined;
       clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(panel.isConnected)refresh();},250);
     });
     panel.addEventListener('change',e=>{
-      const key=e.target.dataset.key;
-      if(key){
-        state[key]=e.target.value||null;state.page=1;
-        if(key==='filter')tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item.dataset.filter===state.filter)));
-        const n=[state.plan_id,state.assignee,state.from||state.to,state.sort!=='due'].filter(Boolean).length;
-        panel.querySelector('[data-toggle]').innerHTML=icon('filter')+'<span>Фильтры</span>'+(n||'');
-        refresh();
-      } else if(e.target.matches('[data-jump]')){
+      if(e.target.matches('[data-jump]')){
         state.page=Math.max(1,Math.min(+e.target.max,Math.floor(+e.target.value)||1));refresh(true);
       }
     });
@@ -150,19 +176,23 @@
       const button=e.target.closest('button');
       if(!button||button.disabled)return;
       const d=button.dataset;
-      if('new' in d) open(ctx,null,state.plan_id);
-      else if('toggle' in d){
-        advanced=!advanced;button.setAttribute('aria-expanded',String(advanced));panel.querySelector('.wl-advanced').hidden=!advanced;
+      if('choose' in d){
+        ctx.choose({title:'Список задач',items:categories(counts,ctx.today),selected:state.filter,onSelect:setView});
+      } else if('toggle' in d){
+        preferences(ctx,settings=>{
+          ctx.close();if(!panel.isConnected)return;
+          Object.assign(state,settings,{page:1});
+          counts=undefined;
+          button.innerHTML=filterButton();
+          refresh();
+        });
       } else if('reload' in d) refresh();
       else if('reset' in d){filter('active');render(ctx);}
-      else if('filter' in d) {
-        state.filter=d.filter;state.page=1;tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-        panel.querySelector('[data-key="filter"]').value=state.filter;
-        refresh();
-      } else if('page' in d){state.page+=Number(d.page);refresh(true);}
+      else if('filter' in d) setView(state.filter===d.filter?lastCategory:d.filter);
+      else if('page' in d){state.page+=Number(d.page);refresh(true);}
       else if('open' in d || 'share' in d)open(ctx,button.closest('[data-id]').dataset.id,null,'share' in d);
     });
-    activeTab();return refresh();
+    return refresh();
   }
   function modal(ctx,title,content) {
     const node=ctx.modal(title,`<div class="wl-box">${content}<div class="wl-error" role="alert" hidden></div></div>`);
@@ -211,7 +241,7 @@
     import('./assignment.js?v=2cfc6361b8a1').then(module=>{
       if(!box.isConnected)return;
       const shadow=preview.attachShadow({mode:'open'});
-      shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=4a54b25464b0">
+      shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=8619714af899">
         <div class="assignment-shell">
           <header class="topbar"><img src="./static/favicon.svg?v=7aab92600f2a" alt="" width="24" height="24"><div class="brand">Плановик <span>COO</span></div><span class="connection saved">Сохранено</span></header>
           <div>${module.taskMarkup(t,{preview:true})}</div>
@@ -498,6 +528,6 @@
       showError(box,error);
     }
   }
-  root.Worklist={render,open,filter,create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
-  if(typeof module!=='undefined'&&module.exports)module.exports={fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
+  root.Worklist={render,open,filter,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
+  if(typeof module!=='undefined'&&module.exports)module.exports={categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
 })(globalThis);

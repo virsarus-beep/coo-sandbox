@@ -1,35 +1,35 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = '9f18091e199a794d';
+const RELEASE = '4b78129da7162a99';
 const FILES = [
   "./manifest.webmanifest",
-  "./static/agenda.css?v=6d7c399d8e92",
-  "./static/agenda.js?v=0516d25de934",
+  "./static/agenda.css?v=30ad0ad867a2",
+  "./static/agenda.js?v=303b71af3c00",
   "./static/apple-touch-icon.png?v=2c3b3108d0d4",
   "./static/favicon.svg",
   "./static/favicon.svg?v=7aab92600f2a",
   "./static/fonts/IBMPlexSans_400Regular.ttf",
   "./static/fonts/IBMPlexSans_700Bold.ttf",
   "./static/fonts/Manrope_700Bold.ttf",
-  "./static/gantt.css?v=9ebc8011aa71",
-  "./static/gantt.js?v=2786b7ae39d8",
+  "./static/gantt.css?v=9a16ae33fbda",
+  "./static/gantt.js?v=dfaa63cf94fb",
   "./static/icon-192.png",
   "./static/icon-512.png",
   "./static/icon-maskable-512.png",
-  "./static/notifications.css?v=df11effadea2",
+  "./static/notifications.css?v=7e4b1902c310",
   "./static/notifications.js?v=0fc4fe190d1d",
-  "./static/planner.css?v=2e182d98ecf5",
-  "./static/planner.js?v=b244ee79e01a",
-  "./static/project-editor.css?v=87bc520aa4c5",
-  "./static/project-editor.js?v=d1edecba4294",
-  "./static/projects.css?v=8b803036c8fe",
-  "./static/projects.js?v=2dc5ffba3feb",
-  "./static/pwa.css?v=fc8471e120c6",
+  "./static/planner.css?v=f5edd3740e09",
+  "./static/planner.js?v=69bbe642a87f",
+  "./static/project-editor.css?v=8694d81a56dd",
+  "./static/project-editor.js?v=2d27175f9f70",
+  "./static/projects.css?v=0dc3cf74b730",
+  "./static/projects.js?v=83b24d330b0c",
+  "./static/pwa.css?v=14b5eebd0047",
   "./static/pwa.js?v=1523554883a3",
-  "./static/roadmap.css?v=99c8aeb02e3a",
-  "./static/roadmap.js?v=ee332f5f5118",
-  "./static/worklist.css?v=8aecf6fc2053",
-  "./static/worklist.js?v=c10d5b91425b"
+  "./static/roadmap.css?v=0fe59a4100b9",
+  "./static/roadmap.js?v=4ed8566a0e65",
+  "./static/worklist.css?v=102bb62ad967",
+  "./static/worklist.js?v=805c5b084e58"
 ];
 const base = new URL(self.registration.scope);
 const prefix = 'coo-shell:' + base.pathname + ':';

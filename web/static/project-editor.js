@@ -133,9 +133,12 @@
         <details class="pe-stage" data-index="${idx}" ${expanded.has(s.id)?'open':''}>
           <summary><b>${idx+1}. ${e(s.title)||'Новый этап'}</b><span>${s.items.length}</span></summary>
           <div class="pe-row"><input data-name maxlength="200" value="${e(s.title)}" aria-label="Название этапа">
-            ${button('up','↑','pe-icon','aria-label="Выше" '+(!idx?'disabled':''))}
-            ${button('down','↓','pe-icon','aria-label="Ниже" '+(idx===doc.stages.length-1?'disabled':''))}
-            ${button('drop','×','pe-icon pe-danger','aria-label="Убрать этап"')}</div>
+            <button type="button" class="pe-icon pe-actions" aria-label="Действия с этапом" aria-controls="stage-tools-${idx}" aria-expanded="false" data-pe="actions">•••</button>
+            <div class="pe-tools" id="stage-tools-${idx}">
+              ${button('up','↑ Выше','pe-link','aria-label="Этап выше" '+(!idx?'disabled':''))}
+              ${button('down','↓ Ниже','pe-link','aria-label="Этап ниже" '+(idx===doc.stages.length-1?'disabled':''))}
+              ${button('drop','Убрать','pe-link pe-danger','aria-label="Убрать этап"')}
+            </div></div>
           ${s.items.map(i=>button('item',`<span>${e(taskTitle(i))}<small>${e(tasks.get(i.task_id)?.assignee_display)} · ${e(date(i.start))} – ${e(dueLabel(tasks.get(i.task_id)))}</small></span><i>›</i>`,'pe-task',`data-task="${e(i.task_id)}"`)).join('')}
           ${button('pick','＋ Выбрать задачи','pe-link')}
         </details>`).join('');
@@ -254,6 +257,10 @@
       if(!b||form.inert)return;
       clearError();
       const key=b.dataset.pe;
+      if(key==='actions'){
+        b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));
+        return;
+      }
       if(key==='cancel')return ctx.close();
       if(key==='back'){updateItem();toStages();return;}
       if(key==='unlink'){

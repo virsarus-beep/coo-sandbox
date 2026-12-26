@@ -19,3 +19,8 @@
 #pwa-update #pwa-later{color:#f4f8fa;font-size:19px;width:36px}
 body:has(dialog[open]) #pwa-update,body:has(#toast:not([hidden])) #pwa-update{display:none}
 @media(min-width:960px){#pwa-update{bottom:22px}}
+
+@media(max-width:959px){
+ #pwa-update button,#pwa-update #pwa-later,#install-close{min-width:44px;min-height:44px}
+ #install-sheet{width:100%;margin:auto 0 0;max-width:100%;border-radius:18px 18px 0 0;padding:15px 16px calc(16px + env(safe-area-inset-bottom))}
+}

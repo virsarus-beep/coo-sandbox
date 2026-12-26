@@ -76,3 +76,12 @@ details[open] .chevron{transform:rotate(225deg);margin-bottom:0}
 @media(max-width:480px){.action-bar{display:block}.action-bar .button{width:100%;margin-top:8px}}
 @media(min-width:700px){.assignment-shell{padding-top:8px}.hero,.summary-card,.report-card{padding:17px 20px}.checklist-heading{padding:14px 20px}.section summary{padding-left:20px;padding-right:20px}.items{padding-left:13px;padding-right:13px}.purpose,.item span{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.loading-line:after{animation:none}}
+
+@media(max-width:959px){
+ .instructions summary,.item,.button,.report-field input,.evidence-link{min-height:44px}
+ .evidence-link{display:inline-flex;align-items:center}
+ .connection{white-space:normal;text-align:right;justify-content:end;min-width:0}
+ .connection:before,.brand{flex:none}
+ .section summary{padding-block:11px}
+ .section-title{min-width:0}
+}

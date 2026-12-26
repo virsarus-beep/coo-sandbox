@@ -73,7 +73,7 @@
     return {width:chart+left,scale,left,chart,unit:chart/m.count};
   }
   // Sizing is in CSS pixels. Fixed row heights keep paths aligned while either axis scrolls.
-  const stageHeight=33,taskHeight=46;
+  const stageHeight=44,taskHeight=54;
   function geometry(m,d,collapsed){
     const rows=[],visible=new Map();
     let y=0;
@@ -183,35 +183,40 @@
     if(!rows.length){el.innerHTML='<p class="hint">Добавьте задачи в этапы проекта, чтобы увидеть график.</p>';return;}
     const collapsed=new Set();
     let links=true,scale='auto',lastWidth=0;
+    const scales=[{id:'auto',label:'Обзор'},{id:'days',label:'Дни'},{id:'weeks',label:'Недели'}];
+    const canChoose=m.count<=420&&typeof options.choose==='function';
     const tones=new Set(rows.map(t=>t.tone));
     const key=Array.from(tones,k=>`<span class="pg-${k}"><i></i>${labels[k]}</span>`).join('');
     el.innerHTML=`<section class="pg" aria-label="Диаграмма Ганта">
       <div class="pg-top">
-        <div class="pg-switch" role="group" aria-label="Масштаб графика">
-          <button type="button" data-scale="auto">Обзор</button>
-          ${m.count<=420?'<button type="button" data-scale="days">Дни</button><button type="button" data-scale="weeks">Недели</button>':''}
-        </div>
+        ${canChoose?'<button class="view-picker" type="button" aria-haspopup="dialog" data-scale-picker></button>':''}
+        ${m.count<=420?`<div class="pg-switch" role="group" aria-label="Масштаб графика">
+          ${scales.map(s=>`<button type="button" data-scale="${s.id}">${s.label}</button>`).join('')}
+        </div>`:'<strong>По месяцам</strong>'}
         ${rows.some(t=>t.depends.length)?`<button type="button" data-links aria-pressed="true" class="pg-toggle" title="Показать зависимости">${icon('link')}Связи</button>`:''}
       </div>
       <div class="pg-scroll" tabindex="0" role="region" aria-label="Сроки и зависимости с ${date(m.first)} по ${date(m.last)}"></div>
       <div class="pg-key">${key}${rows.some(r=>r.baseline)?'<span class="pg-base-key"><i></i>Исходный план</span>':''}${m.today!=null?`<span class="pg-today-key"><i></i>${date(m.today)}</span>`:''}</div>
     </section>`;
-    const host=el.querySelector('.pg'),panel=host.querySelector('.pg-scroll');
+    const host=el.querySelector('.pg'),panel=host.querySelector('.pg-scroll'),picker=host.querySelector('[data-scale-picker]');
     const draw=()=>{
       const width=panel.clientWidth+2;
       if(!panel.isConnected||width<3)return;
       lastWidth=width;
       const d=dimensions(m,width,scale);
+      if(picker)picker.textContent='Масштаб · '+scales.find(s=>s.id===scale).label;
       for(const b of host.querySelectorAll('[data-scale]'))b.setAttribute('aria-pressed',String(b.dataset.scale===scale));
       panel.innerHTML=markup(m,d,collapsed,links,typeof options.editItem==='function');
     };
+    const changeScale=id=>{scale=id;draw();panel.scrollLeft=0};
     host.onclick=ev=>{
       const b=ev.target.closest('button');
       if(!b)return;
       const data=b.dataset;
       if(data.open)return options.openTask?.(data.open);
       if(data.edit)return options.editItem?.(data.edit);
-      if(data.scale){scale=data.scale;draw();panel.scrollLeft=0;}
+      if(picker&&b===picker)return options.choose({title:'Масштаб графика',items:scales,selected:scale,onSelect:changeScale});
+      if(data.scale)changeScale(data.scale);
       if('links' in data){links=!links;b.setAttribute('aria-pressed',String(links));draw();}
       if('fold' in data){
         const k=Number(data.fold);

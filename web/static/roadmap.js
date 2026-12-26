@@ -11,6 +11,10 @@
     kpi:'Учитывайте каждую сделку один раз после передачи клиенту коммерческого предложения. Стоимость сделки равна расходам на маркетинг, делённым на количество таких сделок.'
   };
   const labels={draft:'Черновик',approved:'Утверждено',closed:'Закрыто',proposal:'На согласовании'};
+  const scopes={live:'Открытые',draft:'Черновики',approved:'Утверждённые',proposal:'На согласовании',closed:'Закрытые',all:'Все статусы'};
+  const helpTitles={goal:'Как зафиксировать обязательство',plan:'Как составить план',kpi:'Как считаем результат'};
+  const paths={search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22',filter:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9.2 9a3 3 0 1 1 4.5 2.6c-1 .6-1.7 1-1.7 2.2m0 3h.01',plus:'M12 5v14M5 12h14'};
+  const icon=key=>`<svg class="pi" aria-hidden="true" viewBox="0 0 24 24"><path stroke-width="1.8" d="${paths[key]}"/></svg>`;
   const state={};
   const e=v=>String(v??'').replace(/[<>"'&]/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[c]));
   const val=(dict,key)=>Object.hasOwn(dict,key)?dict[key]:key;
@@ -83,7 +87,8 @@
   const stat=(title,value)=>`<span class="rm-stat"><small>${e(title)}</small><b>${e(value)}</b></span>`;
   const button=(key,title,style='',attrs='')=>`<button class="btn ${style}" type="button" data-rm="${key}" ${attrs}>${title}</button>`;
   const options=(xs,current)=>xs.map(([v,label])=>`<option value="${e(v)}"${String(current??'')===String(v)?' selected':''}>${e(label)}</option>`).join('');
-  const rowMeta=r=>[dir(r.direction),r.assignee_display,period(r)].filter(Boolean).map(e).join(' · ');
+  const rowMeta=r=>[dir(r.direction),r.assignee_display].filter(Boolean).map(e).join(' · ')+
+    ` · <span class="rm-period">${e(period(r))}</span>`;
   function summary(r,children) {
     if(r.kind==='plan') {
       const n=Number(r.statistics?.total)||0,done=Number(r.statistics?.done)||0;
@@ -100,6 +105,33 @@
       ${status(r)}<span class="rm-summary">${summary(r,children)}</span><span class="rm-arrow" aria-hidden="true">›</span></button>`;
   }
   const filters=()=>({q:'',direction:'',scope:'live',horizon:'',size:24});
+  const inScope=(r,scope)=>scope==='all'||(scope==='live'?r.status!=='closed':scope==='proposal'?!!r.proposal:r.status===scope);
+  function matching(rows,s,partitions) {
+    const q=s.q.toLocaleLowerCase('ru').trim();
+    return rows.filter(r=>(!s.direction||r.direction===s.direction)&&(!s.horizon||partitions.get(r.id)===s.horizon)
+      &&(!q||[r.title,r.assignee_display,r.outcome,dir(r.direction)].join(' ').toLocaleLowerCase('ru').includes(q)));
+  }
+  function scopeItems(rows) {
+    return Object.entries(scopes).map(([id,label])=>({id,label,count:rows.filter(r=>inScope(r,id)).length}));
+  }
+  function filterSheet(ctx,kind,s,available) {
+    const box=ctx.modal('Фильтры',`<form class="rm-dialog rm-editor" autocomplete="off">
+      ${kind==='kpi'?'':dropdown('horizon','Период',[['','Все периоды'],...Object.entries(horizons)],s.horizon)}
+      ${dropdown('direction','Направление',[['','Все направления'],...available],s.direction)}
+      <div class="rm-actions">${button('clear','Сбросить')}<button class="btn primary" type="submit">Применить</button></div>
+    </form>`);
+    const form=box.querySelector('form');
+    function apply(horizon,direction) {
+      Object.assign(s,{horizon,direction,size:24});
+      ctx.close();render(ctx,kind);
+      ctx.el.querySelector('[data-rm="filters"]')?.focus({preventScroll:true});
+    }
+    form.querySelector('[data-rm="clear"]').onclick=()=>apply('','');
+    form.onsubmit=event=>{
+      event.preventDefault();
+      apply(form.elements.namedItem('horizon')?.value||'',form.elements.namedItem('direction').value);
+    };
+  }
   function render(ctx,kind) {
     const rows=entries(ctx).filter(r=>r.kind===kind);
     const children=new Map();
@@ -109,25 +141,24 @@
     if(s.direction&&!available.some(([v])=>v===s.direction)) s.direction='';
     const partitions=new Map(rows.map(r=>[r.id,horizon(r)]));
     const isKpi=kind==='kpi';
+    const applied=[s.horizon,s.direction].filter(Boolean).length;
     ctx.el.innerHTML=`<section class="rm">
       <div class="rm-bar">
-        <input type="search" data-rm-key="q" value="${e(s.q)}" placeholder="Поиск по названию" aria-label="Поиск по названию и ответственному">
-        ${button('create','＋ '+kinds[kind],'primary')}
+        <label class="rm-search">${icon('search')}<input type="search" data-rm-key="q" value="${e(s.q)}" placeholder="Поиск" aria-label="Поиск по названию и ответственному"></label>
+        ${button('create',icon('plus')+kinds[kind],'primary')}
       </div>
       <div class="rm-filters">
-        <select data-rm-key="scope" aria-label="Статус">${options([['live','Открытые'],['draft','Черновики'],['approved','Утверждённые'],['proposal','На согласовании'],['closed','Закрытые'],['all','Все статусы']],s.scope)}</select>
+        ${button('scope',scopes[s.scope],'view-picker','aria-haspopup="dialog"')}
+        ${button('filters',icon('filter')+'Фильтры'+(applied?`<b>${applied}</b>`:''),'rm-filter'+(applied?' applied':''),'aria-haspopup="dialog"')}
+        <select data-rm-key="scope" aria-label="Статус">${options(Object.entries(scopes),s.scope)}</select>
         ${!isKpi?`<select data-rm-key="horizon" aria-label="Горизонт планирования">${options([['','Все периоды'],...Object.entries(horizons)],s.horizon)}</select>`:''}
         <select data-rm-key="direction" aria-label="Направление">${options([['','Все направления'],...available],s.direction)}</select>
+        <button type="button" class="ic" data-rm="help" aria-haspopup="dialog" aria-label="${helpTitles[kind]}" title="${helpTitles[kind]}">${icon('help')}</button>
       </div>
-      <details class="rm-help"><summary>${isKpi?'Как считаем результат':kind==='goal'?'Как зафиксировать обязательство':'Как составить план'}</summary>
-        <p>${help[kind]}</p></details>
       <div class="rm-results" aria-live="polite"></div></section>`;
     const el=ctx.el.querySelector('.rm'),list=el.querySelector('.rm-results');
     function show(){
-      const q=s.q.toLocaleLowerCase('ru').trim();
-      const selected=rows.filter(r=>(s.scope==='all'||(s.scope==='live'?r.status!=='closed':s.scope==='proposal'?!!r.proposal:r.status===s.scope))
-        &&(!s.direction||r.direction===s.direction)&&(!s.horizon||partitions.get(r.id)===s.horizon)
-        &&(!q||[r.title,r.assignee_display,r.outcome,dir(r.direction)].join(' ').toLocaleLowerCase('ru').includes(q)));
+      const selected=matching(rows,s,partitions).filter(r=>inScope(r,s.scope));
       if(!selected.length) {
         list.innerHTML=rows.length?`<div class="rm-empty">Совпадений нет ${button('reset','Сбросить фильтры')}</div>`:
           `<div class="rm-empty">${help[kind]}</div>`;return;
@@ -148,12 +179,25 @@
       list.innerHTML=html+(selected.length>s.size?button('more','Показать ещё · '+(selected.length-s.size)):'');
     }
     el.querySelectorAll('[data-rm-key]').forEach(control=>control.addEventListener(control.type==='search'?'input':'change',()=>{
-      s[control.dataset.rmKey]=control.value;s.size=24;show();
+      s[control.dataset.rmKey]=control.value;s.size=24;
+      if(control.type==='search')return show();
+      render(ctx,kind);
+      ctx.el.querySelector(`[data-rm-key="${control.dataset.rmKey}"]`)?.focus({preventScroll:true});
     }));
     el.onclick=event=>{
       const b=event.target.closest('button');
       if(!b) return;
       if(b.dataset.openEntry) return open(ctx,b.dataset.openEntry);
+      if(b.dataset.rm==='scope')return ctx.choose({
+        title:'Статус',selected:s.scope,items:scopeItems(matching(rows,s,partitions)),
+        onSelect:id=>{
+          s.scope=id;s.size=24;b.textContent=scopes[id];
+          el.querySelector('[data-rm-key="scope"]').value=id;
+          show();
+        }
+      });
+      if(b.dataset.rm==='filters')return filterSheet(ctx,kind,s,available);
+      if(b.dataset.rm==='help')return ctx.modal(helpTitles[kind],`<p>${help[kind]}</p>`);
       if(b.dataset.rm==='create') return create(ctx,kind);
       if(b.dataset.rm==='more') {s.size+=24;show();}
       if(b.dataset.rm==='reset') {state[kind]=filters();render(ctx,kind);}
@@ -178,16 +222,17 @@
   }
   function description(ctx,r,canDelegate=false,compact=false) {
     const parent=byId(ctx,r.parent_id);
+    const fold=compact&&(r.measure||r.items?.length||r.authority);
     return `<div class="rm-desc">
       <h3>${e(r.title)}</h3><div class="rm-meta">${rowMeta(r)}</div>
       ${parent?`<button class="rm-parent" data-id="${e(parent.id)}" type="button">↑ ${kinds[parent.kind]} · ${e(parent.title)}</button>`:''}
       ${r.kind==='kpi'?metrics(r):''}
       ${para('Ожидаемый результат',r.outcome)}
-      ${compact?'<details class="rm-help"><summary>Условия и критерии проверки</summary><div class="rm-desc">':''}
+      ${fold?'<details class="rm-help"><summary>Пункты и условия проверки</summary><div class="rm-desc">':''}
       ${para('Как проверить',r.measure)}
       ${r.items?.length?`<ol>${r.items.map((x,i)=>`<li><strong>${e(typeof x==='string'?x:x?.title)}</strong>${canDelegate?` <button type="button" class="rm-parent" data-rm="delegate" data-item="${i}">＋ В задачу</button>`:''}${x?.expected_result?`<p>${e(x.expected_result)}</p>`:''}</li>`).join('')}</ol>`:''}
       ${para('Полномочия и условия',r.authority)}
-      ${compact?'</div></details>':''}
+      ${fold?'</div></details>':''}
     </div>`;
   }
   function weeklyTasks(plan,rows) {
@@ -250,7 +295,7 @@
     const canClose=current==='approved'&&!proposal&&r.period_end<ctx.today&&(!kpi||r.fact_verified&&r.actual_quotes!=null&&r.actual_cost!=null);
     const box=ctx.modal(kinds[r.kind],`<section class="rm-dialog">
       <div class="rm-heading">${status(r)}<span>${horizons[horizon(r)]}</span></div>
-      ${description(ctx,r,r.kind==='plan'&&!closed,weeks)}
+      ${description(ctx,r,r.kind==='plan'&&!closed,weeks||(!proposal&&!kpi&&(kids.length>0||r.items?.length>3)))}
       ${proposal?`<div class="rm-proposal"><strong>Предложенные изменения</strong>
         <p>До утверждения действуют прежние условия.</p>${para('Основание',r.proposal.reason)}
         ${description(ctx,{...r.proposal,kind:r.kind})}</div>`:''}
@@ -259,8 +304,8 @@
       ${r.kind==='plan'?`<div class="rm-taskbar">
         ${r.statistics?.total?button('tasks','Задачи · '+fmt(r.statistics.done||0)+' / '+fmt(r.statistics.total)):''}
         ${!closed?button('task','＋ Добавить задачу'):''}</div>`:''}
-      ${kids.length?`<div class="rm-children"><strong>Связанные записи</strong>
-        ${kids.map(child=>`<button type="button" class="rm-child" data-id="${e(child.id)}"><span>${e(child.title)}<small>${period(child)}</small></span><b>›</b></button>`).join('')}</div>`:''}
+      ${kids.length?`<details class="rm-children"${kids.length<=3?' open':''}><summary>Связанные записи · ${kids.length}</summary>
+        ${kids.map(child=>`<button type="button" class="rm-child" data-id="${e(child.id)}"><span>${e(child.title)}<small>${kinds[child.kind]} · ${period(child)}</small></span><b>›</b></button>`).join('')}</details>`:''}
       ${!kpi&&!closed?`<div class="rm-taskbar">${button('child','＋ План на период')}${button('metric','＋ Показатель')}</div>`:''}
       ${incomplete?`<p class="rm-note">Для утверждения заполните план КП, ориентир стоимости и бюджет.</p>`:''}
       ${!closed?`<div class="rm-actions">
@@ -369,7 +414,7 @@
       ${field('title','Название',r.title??defaults,'maxlength="200" required')}
       ${dropdown('parent_id',kind==='goal'?'Связанное обязательство':'Связь с обязательством или планом',
         [['','Без привязки'],...related.map(x=>[x.id,x.title+' · '+period(x)])],pid)}
-      <div class="rm-two">${dropdown('direction','Направление',choices,direction)}
+      <div class="rm-two rm-assignment">${dropdown('direction','Направление',choices,direction)}
       ${dropdown('assignee_display','Ответственный',[['','Не назначен'],...people],who)}</div>
       ${kpi?field('month','Месяц',start.slice(0,7),'type="month" required'):
         dropdown('horizon','Период',Object.entries(horizons),horizonType)}
@@ -473,5 +518,5 @@
   }
   const create=(ctx,kind,parentId)=>edit(ctx,kind,null,parentId);
   root.Roadmap={render,open,create};
-  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,baseDoc,defaultRange,line,weeklyTasks,open};
+  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
 })(typeof window==='undefined'?globalThis:window);

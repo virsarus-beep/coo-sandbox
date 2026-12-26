@@ -9,7 +9,7 @@ const date=d=>d?String(d).slice(0,10).split('-').reverse().join('.'):'';
 const time=d=>new Date(d).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const shortDate=d=>new Date(d+'T12:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'Europe/Moscow'}).replace(/\.$/,'');
 const names={overview:'Обзор',tasks:'Задачи',calendar:'Календарь',plans:'Планы',projects:'Проекты',goals:'Обязательства',kpis:'Показатели',team:'Команда',history:'История',notifications:'Уведомления',settings:'Данные и доступ'};
-const paths={notifications:'M5 10a7 7 0 0 1 14 0c0 3 1 5 2 7H3c1-2 2-4 2-7M10 20q2 3 4 0M12 2v1',projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
+const paths={check:'M4 12l5 5L20 6',late:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',notifications:'M5 10a7 7 0 0 1 14 0c0 3 1 5 2 7H3c1-2 2-4 2-7M10 20q2 3 4 0M12 2v1',projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
 let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
 let requestsInFlight=0;
@@ -25,7 +25,31 @@ function modal(title,markup){
  dialog.querySelector('[data-dismiss]').focus({preventScroll:true});
  return dialog.querySelector('.pb');
 }
+// Short lists share one accessible bottom sheet. A dismissed sheet never changes the view.
+function choose({title,items,selected,onSelect}){
+ const panel=modal(title,`<div class="view-list">${items.map(({id,label,count,danger},i)=>{
+   const current=selected===id;
+   const amount=Number.isInteger(count)?`<b>${count.toLocaleString('ru-RU')}</b>`:'';
+   return `<button type="button" data-choice="${i}" aria-pressed="${current}" class="view-option${danger?' warn':''}"><span>${esc(label)}</span>${amount}${current?icon('check'):'<i></i>'}</button>`;
+ }).join('')}</div>`);
+ panel.onclick=e=>{
+   const option=e.target.closest('[data-choice]');
+   if(!option)return;
+   const value=items[Number(option.dataset.choice)].id;
+   close();
+   onSelect(value);
+ };
+ const current=panel.querySelector('[aria-pressed=true]');
+ current?.focus({preventScroll:true});
+ current?.scrollIntoView({block:'nearest'});
+ return panel;
+}
 dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+dialog.addEventListener('click',event=>{
+ if(event.target!==dialog||!dialog.querySelector('.view-list'))return;
+ const r=dialog.getBoundingClientRect();
+ if(event.clientY<r.top||event.clientY>r.bottom||event.clientX<r.left||event.clientX>r.right)close();
+});
 const errors={cycle:'Задачи зависят друг от друга по кругу. Уберите одну связь.',invalid_dependency:'Проверьте связи между задачами.',duplicate_task:'Эта задача уже есть в проекте.',forbidden:'Доступ закрыт. Войдите по личной ссылке.',invalid_request:'Проверьте поля и даты.',conflict:'Запись уже изменилась. Откройте её заново.',not_found:'Запись недоступна.',locked_items:'Сначала снимите отметки с изменённых пунктов.',invalid_state:'Статус изменился. Обновите список.',period:'Проверьте период и связь с вышестоящим планом.',closed:'Утверждённые условия защищены от изменений.',feedback_required:'Укажите, что нужно доработать.',reason:'Укажите причину изменения.',incomplete:'Заполните план и обязательные показатели.',reminder_conflict:'Напоминание уже обрабатывается. Обновите встречу.'};
 // Start the owner read while the rest of the interface is loading.
 const modulesReady=document.readyState==='interactive'
@@ -111,7 +135,7 @@ async function readHome(mine,cold,part,base){
   }
  }
 }
-const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){return iso(Date.now())},
+const ctx={esc,date,toast,modal,choose,close,api,editing,workspace:null,get today(){return iso(Date.now())},
  openEntry:id=>withPlans(()=>Roadmap.open(ctx,id)),openTask:id=>withPlans(()=>Worklist.open(ctx,id)),newTask:(plan,item)=>withPlans(()=>Worklist.create(ctx,plan,item)),
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
@@ -138,8 +162,8 @@ function render(){
  shell.innerHTML=`<aside class="rail"><a class="brand" href="#overview"><img src="./static/favicon.svg" width="32" height="32" alt="">Плановик <b>COO</b></a>
  <nav aria-label="Работа">${rail.map(navEntry).join('')}<div class="rail-label">Управление</div>${management.map(navEntry).join('')}</nav>
  <div class="rail-bottom">${navEntry('notifications')}${navEntry('settings')}</div></aside>
- <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
- <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
+ <div class="surface"><header class="top" data-page="${page}"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1>${page==='tasks'&&w?.counts.overdue?`<button class="task-risk" data-do="filter" data-id="overdue" title="Все просроченные задачи" aria-label="Все просроченные задачи · ${Number(w.counts.overdue)}"><span>${icon('late')}${Number(w.counts.overdue)}</span></button>`:''}</div>
+ <div class="top-actions"><a class="sync-time" href="#settings"><time>${date(ctx.today)}</time><span id="sync-state"></span></a><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button>${page==='tasks'&&w?.planning?`<button class="btn primary task-add" data-do="new-task" aria-label="Создать задачу">${icon('plus')}<span>Задача</span></button>`:''}</div></header>
  <div id="network" role="status" hidden></div>
  ${page==='overview'?`<button class="legacy" data-do="old" ${oldCopy?'':'hidden'}>На этом устройстве есть прежняя копия. Проверить перенос →</button>`:''}
  <main id="canvas"></main></div>
@@ -173,7 +197,7 @@ function render(){
 }
 function overview(w){
  const c=w.counts, now=Date.now();
- const stats=[['active','Активные'],['today','На '+date(ctx.today).slice(0,5)],['overdue','Просрочено'],['submitted','Проверить']];
+ const stats=[['active','Активные'],['today','Сегодня'],['overdue','Просрочено'],['submitted','Проверить']];
  const events=w.events.filter(e=>new Date(e.ends_at)>now).map(e=>({id:e.id,kind:'event',title:e.title,day:iso(e.starts_at),clock:time(e.starts_at),meta:time(e.starts_at)+'–'+time(e.ends_at)+' МСК'+(e.status==='tentative'?' · Предварительно':'')}));
  const deadlines=new Set(w.followups.filter(f=>f.kind==='deadline').map(f=>f.assignment_id));
  const followText=f=>f.kind==='deadline'?'Срок выполнения':deadlines.has(f.assignment_id)||f.assignee_display==='Я'?'Контроль':'Согласовать срок';
@@ -191,12 +215,12 @@ function overview(w){
  const decisions=[...reviews,...late].slice(0,5);
  const titles={draft:'Черновик',approved:'Утверждён',closed:'Закрыт'};
  const block=(title,target,inside)=>`<section class="pane"><header><h2>${title}</h2><a href="#${target}">${names[target]}${icon('right')}</a></header>${inside}</section>`;
- ctx.el.innerHTML=`<div class="pulse">${stats.map(([filter,label])=>`<button data-do="filter" data-id="${filter}" class="${filter} ${c[filter]?'has':''}"><span>${label}</span><b>${c[filter]}</b></button>`).join('')}</div>
+ ctx.el.innerHTML=`<div class="pulse" role="group" aria-label="Задачи">${stats.map(([filter,label])=>`<button data-do="filter" data-id="${filter}" class="${filter} ${c[filter]?'has':''}"><span>${label}</span><b>${c[filter]}</b></button>`).join('')}</div>
  <div class="quick"><button class="btn primary" data-do="new-task">${icon('plus')} Задача</button><button class="btn" data-do="new-event">${icon('calendar')} Встреча</button><button class="btn" data-do="new-plan">${icon('plans')} План</button></div>
  <div class="desk"><div>
  ${decisions.length?block('Требуют решения','tasks',decisions.map(openRow).join('')):''}
- ${(w.projects||[]).some(p=>!['done','archived'].includes(p.status))?block('Текущие проекты','projects',w.projects.filter(p=>!['done','archived'].includes(p.status)).slice(0,3).map(p=>Projects.summary(p,ctx.today)).join('')):''}
  ${block('Ближайшие даты','calendar',rows.map(openRow).join('')||'<p class="hint">Нет предстоящих встреч и сроков.</p>')}
+ ${(w.projects||[]).some(p=>!['done','archived'].includes(p.status))?block('Текущие проекты','projects',w.projects.filter(p=>!['done','archived'].includes(p.status)).slice(0,3).map(p=>Projects.summary(p,ctx.today)).join('')):''}
  ${w.assignments.some(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted')?block('Без срока','tasks',w.assignments.filter(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted').slice(0,3).map(t=>`<button class="line-main" data-do="task" data-id="${t.id}"><span class="copy"><strong>${esc(t.title)}</strong><small>${esc(t.assignee_display)}</small></span>${icon('right')}</button>`).join('')):''}
  </div><div>
  ${!w.planning?waiting('Загружаем планы и проекты…'):block('Планы по периодам','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
@@ -204,7 +228,7 @@ function overview(w){
  </div></div>`;
 }
 function team(w){
- ctx.el.innerHTML=`<section class="pane"><header><h2>Ответственные · ${w.people.length}</h2><button class="btn primary" data-do="person">${icon('plus')} Добавить</button></header>${w.people.map(p=>`<button class="line-main" data-do="person" data-id="${esc(p.name)}"><span class="avatar">${esc(p.name[0])}</span><span class="copy"><strong>${esc(p.name)}</strong><small>${esc(p.position)}</small></span>${icon('right')}</button>`).join('')}</section><p class="hint">Сотруднику можно отправить ссылку на отдельную задачу. Доступ к вашей панели остаётся у вас.</p>`;
+ ctx.el.innerHTML=`<section class="pane team-list"><header><h2>Ответственные · ${w.people.length}</h2><button class="btn primary" data-do="person">${icon('plus')} Добавить</button></header>${w.people.map(p=>`<button class="line-main" data-do="person" data-id="${esc(p.name)}"><span class="avatar">${esc(p.name[0])}</span><span class="copy"><strong>${esc(p.name)}</strong><small>${esc(p.position)}</small></span>${icon('right')}</button>`).join('')}</section><p class="hint">Сотруднику можно отправить ссылку на отдельную задачу. Доступ к вашей панели остаётся у вас.</p>`;
 }
 function editPerson(name){
  const person=ctx.workspace.people.find(x=>x.name===name);
@@ -219,7 +243,19 @@ const journalNames={'project.save':'Сохранён проект','project.sche
 async function historyView(el){
  el.innerHTML='<p class="hint">Загружаем историю…</p>';
  try{const {rows}=await api('history');
- el.innerHTML=`<section class="pane"><header><h2>Последние изменения</h2></header>${rows.map(r=>`<div class="line-main"><time>${date(iso(r.at))} · ${time(r.at)}</time><div class="copy"><strong>${esc(r.title)}</strong><small>${esc(journalNames[r.action]||r.action)}${r.status?' · '+esc(({in_progress:'В работе',submitted:'На проверке',done:'Выполнена',assigned:'Новая',archived:'В архиве'})[r.status]||''):''}${r.reason?' · '+esc(r.reason):''}</small></div></div>`).join('')||'<p class="hint">Изменения появятся после первого сохранения.</p>'}</section>`}
+ const statuses={in_progress:'В работе',submitted:'На проверке',done:'Выполнена',assigned:'Новая',archived:'В архиве'};
+ const byDate=new Map();
+ for(const r of rows){
+   const day=iso(r.at);
+   if(!byDate.has(day))byDate.set(day,[]);
+   byDate.get(day).push(r);
+ }
+ const item=r=>{
+   const label=[journalNames[r.action]||r.action,statuses[r.status]].filter(Boolean).join(' · ');
+   const line=`<time>${time(r.at)}</time><span class="copy"><strong>${esc(r.title)}</strong><small>${esc(label)}</small></span>`;
+   return `<details class="history-row"><summary>${line}${icon('right')}</summary>${r.reason?'<p>'+esc(r.reason)+'</p>':''}</details>`;
+ };
+ el.innerHTML=[...byDate].map(([day,changes])=>`<section class="pane history-day"><header><h2>${date(day)}</h2><span class="tag">${changes.length}</span></header>${changes.map(item).join('')}</section>`).join('')||'<p class="hint">Изменения появятся после первого сохранения.</p>'}
  catch(e){el.textContent=e.message}
 }
 async function notifyRequest(action,data={}){
@@ -256,13 +292,13 @@ function resumeNotice(){
 dialog.addEventListener('close',()=>setTimeout(resumeNotice,0));
 $('#install-sheet')?.addEventListener?.('close',resumeNotice);
 function settings(){
- ctx.el.innerHTML=`<div class="pane"><header><h2>Рабочее пространство</h2><span class="tag">На сервере</span></header>
- <div class="stack pad"><p>Все устройства работают с одной базой в Supabase. На телефоне, планшете и компьютере откройте одну и ту же личную ссылку.</p>
- <p>Плановик сохраняет изменения на сервере. Открытый список обновляется при возврате на вкладку и раз в минуту. Пока вы заполняете форму, автообновление приостановлено.</p>
- <p>Браузер запоминает ключ входа. На общем компьютере нажмите «Выйти» после работы.</p>
- <div class="wrap"><a class="btn" href="#notifications">${icon('notifications')}Уведомления</a>${installApp}<button class="btn primary" data-do="backup">Скачать копию данных</button><button class="btn" data-do="logout">Выйти</button></div></div></div>
- <div class="pane"><header><h2>Перенос прежних данных</h2></header><div class="stack pad"><p>Добавьте записи из прежней версии планировщика. Перед переносом вы увидите состав копии. Существующие серверные записи сохранятся.</p>
- ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Перенести прежнюю локальную копию JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></div>`;
+ ctx.el.innerHTML=`<section class="pane account"><header><h2>Рабочее пространство</h2><span class="tag">На сервере</span></header>
+ <div class="pad"><p>Все устройства работают с одной базой. Для входа используйте личную ссылку.</p>
+ <div class="account-actions"><a class="btn" href="#notifications">${icon('notifications')}Уведомления</a>${installApp}<button class="btn" data-do="backup">Скачать копию данных</button></div>
+ <details><summary>Как хранятся данные</summary><p>Плановик сохраняет изменения в Supabase. Данные обновляются при возврате в приложение и раз в минуту. Пока вы заполняете форму, обновление приостановлено.</p></details>
+ <details ${oldCopy?'open':''}><summary>Перенос прежних данных</summary><div class="stack"><p>Перед переносом вы увидите состав копии. Существующие записи сохранятся.</p>
+ ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Локальная копия JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></details>
+ <div class="account-exit"><p>Устройство запоминает ключ входа. На общем устройстве выйдите после работы.</p><button class="btn" data-do="logout">Выйти</button></div></div></section>`;
  $('#importfile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>11000000)throw Error();showImport(JSON.parse(await file.text()))}catch{toast('Проверьте размер и формат копии.')}}
 }
 function showImport(snapshot){
@@ -460,7 +496,7 @@ shell.addEventListener('click',async e=>{
  case 'refresh':if(!busy)await sync(true);break;
  case 'probe':button.disabled=true;await probe();break;
  case 'reload':location.reload();break;
- case 'new-task':ctx.newTask();break;
+ case 'new-task':if(page==='tasks')Worklist.newForList(ctx);else ctx.newTask();break;
  case 'task':ctx.openTask(id);break;
  case 'filter':ctx.listTasks(id);break;
  case 'share':withPlans(()=>Worklist.open(ctx,id,null,true));break;

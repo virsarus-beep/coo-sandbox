@@ -97,7 +97,8 @@
         </label>
         <button type="button" class="ag-arrow" data-ag="next" aria-label="Вперёд по календарю">${ico('next')}</button>
       </div>
-      <button type="button" class="ag-reset" data-ag="now" aria-label="Перейти к текущей дате ${ru(ctx.today)}" title="${ru(ctx.today)}">${ico('date')}${ru(ctx.today).slice(0,5)}</button>
+      <button type="button" class="ag-choose view-picker" data-ag="choose-mode" aria-haspopup="dialog" aria-label="Вид календаря · ${MODES[mode]}">${MODES[mode]}</button>
+      <button type="button" class="ag-reset" data-ag="now" aria-label="Сегодня, ${ru(ctx.today)}" title="${ru(ctx.today)}">${ico('date')}Сегодня</button>
       <div class="ag-modes" role="group" aria-label="Период календаря">${Object.entries(MODES).map(([m,v])=>
         `<button type="button" data-ag="mode" data-value="${m}" aria-pressed="${m===mode}">${v}</button>`).join('')}</div>
       <button type="button" data-ag="new" class="btn primary ag-new">${ico('add')} Событие</button>
@@ -154,10 +155,10 @@
     const selected=buckets.get(day)||[], size=CURRENT.expanded;
     const upcoming=rows.filter(r=>r.date>day&&r.date>=ctx.today).slice(0,6);
     return `<div class="ag-list">
-      <div class="ag-heading"><h3>${fmtDay(day)}</h3><span>${mode==='day'?'МСК':''}</span>
+      <div class="ag-heading"><h3>${mode==='day'?'Занятость':fmtDay(day)}</h3><span>${mode==='day'?'МСК':''}</span>
         <button type="button" data-ag="new" aria-label="Добавить событие на ${ru(day)}">${ico('add')}</button></div>
       ${mode==='day'?hours(ctx,day,selected):''}
-      ${selected.length?selected.slice(0,size).map(r=>record(ctx,r,false)).join(''):'<button type="button" class="ag-empty" data-ag="new">Событий нет · Добавить</button>'}
+      ${selected.length?selected.slice(0,size).map(r=>record(ctx,r,false)).join(''):'<p class="ag-empty">Нет запланированных событий</p>'}
       ${selected.length>size?`<button class="ag-more" type="button" data-ag="more">Показать ещё · ${selected.length-size}</button>`:''}
       ${upcoming.length?`<h3 class="ag-later">Далее по плану</h3>${upcoming.map(r=>record(ctx,r,true)).join('')}`:''}
     </div>`;
@@ -200,12 +201,13 @@
       ${ev.notes?`<p class="ag-notes">${e(ev.notes)}</p>`:''}
       ${alerts.length?`<div class="ag-reminders"><strong>Напоминания</strong>
         ${alerts.map(r=>`<div><span>${when(r.scheduled_at)} МСК</span><small>${REMINDER_STATE[r.status]||'Уточняется'}</small></div>`).join('')}</div>`:''}
-      <div class="ag-actions">
-        <button type="button" class="btn danger" data-ag="delete">Удалить</button>
+      <div class="ag-actions ag-event-actions">
         <button type="button" class="btn" data-ag="move">Перенести</button>
         <button type="button" class="btn primary" data-ag="edit">Изменить</button>
+        <button type="button" class="btn danger" data-ag="delete">Удалить</button>
+        <button type="button" data-ag="show" class="ag-more">К дате в календаре</button>
       </div>
-      <button type="button" data-ag="show" class="ag-more">К дате в календаре</button></div>`);
+      </div>`);
     box.querySelector('[data-ag="delete"]').onclick=()=>removeEvent(ctx,ev);
     box.querySelector('[data-ag="move"]').onclick=()=>editor(ctx,ev,dayOf(ev.starts_at),true);
     box.querySelector('[data-ag="edit"]').onclick=()=>editor(ctx,ev,dayOf(ev.starts_at));
@@ -278,22 +280,32 @@
         <div class="field"><label for="ag-until">Время</label><input id="ag-until" name="toTime" type="time" required value="${hm(end)}"></div>
       </div>
       <p data-ag-conflict class="ag-hint" role="status"></p>
-      <div class="ag-alert-options"><strong>Напомнить</strong>
+      <details class="ag-alert-options">
+        <summary>Напомнить<span data-ag-offsets></span>${ico('down')}</summary>
         <div>${choices.map(n=>`<label><input type="checkbox" name="reminders" value="${n}" ${selected.includes(n)?'checked':''}><span>${reminderText(n)}</span></label>`).join('')}</div>
-        <p data-ag-preview class="ag-dim"></p>
-      </div>
+      </details>
+      <p data-ag-preview class="ag-dim"></p>
       <div class="field"><label for="ag-status">Статус</label><select id="ag-status" name="status">
         <option value="confirmed">Подтверждено</option>
         <option value="tentative" ${ev?.status==='tentative'?'selected':''}>Предварительно</option>
       </select></div>
+      <details class="ag-details"><summary>Место, ссылка и заметки${ico('down')}</summary>
       <div class="field"><label for="ag-location">Место</label><input id="ag-location" name="location" maxlength="2048" placeholder="Онлайн или адрес" value="${e(ev?.location||'')}"></div>
       <div class="field"><label for="ag-link">Ссылка на встречу</label><input id="ag-link" type="url" name="join_url" maxlength="2048" placeholder="https://" value="${e(ev?.join_url||'')}"></div>
       <div class="field"><label for="ag-notes">Заметки</label><textarea rows="3" maxlength="4000" id="ag-notes" name="notes" placeholder="Цель и ожидаемый результат">${e(ev?.notes||'')}</textarea></div>
+      </details>
       <p data-ag-error role="alert"></p>
       <div class="ag-actions"><button type="button" class="btn" data-ag="cancel">Отмена</button>
         <button class="btn primary" type="submit">${moving?'Перенести':'Сохранить'}</button>
       </div></form>`);
     const form=box.querySelector('.ag-editor'), fields=form.elements;
+    if(root.matchMedia?.('(min-width:960px)').matches) {
+      form.querySelectorAll('details').forEach(section=>section.open=true);
+    }
+    form.addEventListener('invalid',event=>{
+      const section=event.target.closest('details');
+      if(section) section.open=true;
+    },true);
     const value=name=>fields.namedItem(name).value.trim();
     const read=prefix=>value(prefix+'Date')&&value(prefix+'Time')?Date.parse(stamp(value(prefix+'Date'),value(prefix+'Time'))):NaN;
     const chosen=()=>Array.from(form.querySelectorAll('[name="reminders"]:checked'),el=>Number(el.value));
@@ -307,9 +319,11 @@
       const conflict=ctx.workspace.events.find(item=>item.status!=='cancelled'&&item.id!==ev?.id&&Date.parse(item.starts_at)<until&&Date.parse(item.ends_at)>from);
       form.querySelector('[data-ag-conflict]').textContent=conflict?'Пересечение · '+conflict.title+' · '+span(conflict.starts_at,conflict.ends_at):'';
       const reminders=chosen();
+      form.querySelector('[data-ag-offsets]').textContent=reminders.length
+        ?reminders.map(reminderText).join(' · '):'Выключено';
       const scheduled=reminders.map(offset=>from-offset*60000).filter(t=>t>Date.now());
       const text=scheduled.map(when).join(' · ');
-      form.querySelector('[data-ag-preview]').textContent=(!reminders.length?'Без напоминаний':text?text+' МСК':'')+
+      form.querySelector('[data-ag-preview]').textContent=(text?text+' МСК':'')+
         (scheduled.length<reminders.length?' Прошедшие напоминания не отправятся.':'');
     }
     form.onchange=event=>{
@@ -326,8 +340,14 @@
       const from=read('from'),until=read('to'),reminders=chosen();
       if(!value('title')) return errors(form,'Укажите название события');
       if(!(until>from)) return errors(form,'Окончание должно быть позже начала');
-      if(value('join_url')&&!externalURL(value('join_url'))) return errors(form,'Проверьте ссылку на встречу');
-      if(reminders.length>5) return errors(form,'Выберите до пяти напоминаний');
+      if(value('join_url')&&!externalURL(value('join_url'))) {
+        form.querySelector('.ag-details').open=true;
+        return errors(form,'Проверьте ссылку на встречу');
+      }
+      if(reminders.length>5) {
+        form.querySelector('.ag-alert-options').open=true;
+        return errors(form,'Выберите до пяти напоминаний');
+      }
       const payload={...(ev?{id:ev.id,version:ev.version}:{}),title:value('title'),
         starts_at:new Date(from).toISOString(),ends_at:new Date(until).toISOString(),time_zone:ZONE,
         status:value('status'),location:value('location'),join_url:value('join_url'),notes:value('notes'),
@@ -408,12 +428,23 @@
     const picker=host.querySelector('[data-ag-date]');
     picker.onchange=()=>navigate(picker.value);
     picker.onclick=()=>{try{picker.showPicker?.();}catch{}};
+    function changeMode(id) {
+      CURRENT.mode=id;
+      CURRENT.expanded=12;
+      render(ctx);
+      const target=root.matchMedia?.('(min-width:960px)').matches?'.ag-modes [aria-pressed=true]':'.ag-choose';
+      ctx.el.querySelector(target)?.focus({preventScroll:true});
+    }
     host.onclick=event=>{
       const button=event.target.closest('[data-ag]');
       if(!button) return;
       const {ag,value}=button.dataset;
       switch(ag) {
-        case 'mode': CURRENT.mode=value;CURRENT.expanded=12;render(ctx);break;
+        case 'mode': changeMode(value);break;
+        case 'choose-mode':
+          ctx.choose({title:'Вид календаря',selected:mode,onSelect:changeMode,
+            items:Object.entries(MODES).map(([id,label])=>({id,label}))});
+          break;
         case 'now': navigate(ctx.today);break;
         case 'prev':
         case 'next': {
