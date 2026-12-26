@@ -24,18 +24,91 @@ function modal(title,markup){
 }
 dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
 const errors={cycle:'Задачи зависят друг от друга по кругу. Уберите одну связь.',invalid_dependency:'Проверьте связи между задачами.',duplicate_task:'Эта задача уже есть в проекте.',forbidden:'Доступ закрыт. Войдите по личной ссылке.',invalid_request:'Проверьте поля и даты.',conflict:'Запись уже изменилась. Откройте её заново.',not_found:'Запись недоступна.',locked_items:'Сначала снимите отметки с изменённых пунктов.',invalid_state:'Статус изменился. Обновите список.',period:'Проверьте период и связь с вышестоящим планом.',closed:'Утверждённые условия защищены от изменений.',feedback_required:'Укажите, что нужно доработать.',reason:'Укажите причину изменения.',incomplete:'Заполните план и обязательные показатели.',reminder_conflict:'Напоминание уже обрабатывается. Обновите встречу.'};
-async function api(action,data={}){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+// Start the owner read while the rest of the interface is loading.
+const modulesReady=document.readyState==='interactive'
+ ? new Promise(resolve=>document.addEventListener('DOMContentLoaded',()=>resolve(),{once:true})):Promise.resolve();
+const PENDING='coo-pending-access';
+const validKey=value=>/^[a-f0-9]{64}$/.test(value);
+let pendingAction=null,legacyChecked=false,bootMessage='',loadFailure=null;
+let revision='',canRetry=false,lastAttempt=0,decodeGzip=typeof DecompressionStream==='function'&&typeof Response==='function'&&typeof atob==='function';
+function forgetPending(){try{sessionStorage.removeItem(PENDING)}catch{}}
+function readPending(){
+ try{
+  const x=JSON.parse(sessionStorage.getItem(PENDING)||'null');
+  if(x&&x.until>Date.now()&&validKey(x.key))return x.key;
+ }catch{}
+ forgetPending();return '';
+}
+function enterKey(key,feedback){
+ if(dialog.open)close();
+ ctx.workspace=null;pendingAction=null;legacyChecked=false;revision='';oldCopy=null;initial=true;lastSync=0;token=key;
+ // Keep only an unconfirmed key for this tab, so a failed first load survives reload.
+ try{sessionStorage.setItem(PENDING,JSON.stringify({key,until:Date.now()+600000}))}catch{}
+ return sync(feedback);
+}
+const failure=(code,message,temporary=false)=>Object.assign(new Error(message),{code,temporary});
+const connectionError=()=>failure('network','Не удалось получить ответ от сервера.',true);
+const malformed=()=>failure('invalid_response','Ответ сервера пришёл не полностью.',true);
+async function api(action,data={},timeout=30000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+ const read=action==='home';
  try{
   const res=await fetch(API,{method:'POST',headers:{'X-COO-Owner-Token':token,'Content-Type':'application/json'},body:JSON.stringify({action,data}),signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
-  const out=await res.json();
-  if(!res.ok||!out.ok){const e=new Error(errors[out.error]||'Сервис временно недоступен. Повторите после обновления.');e.code=out.error||'server';throw e}
+  if(res.status===401||res.status===403)throw failure('forbidden',errors.forbidden);
+  if(res.status===429)throw failure('rate_limit','Сервер просит подождать. Повторите через минуту.');
+  if(res.status===408||res.status>=500)throw failure('server','Сервер временно недоступен. Код '+res.status+'.',true);
+  let out;
+  try{out=await res.json()}catch{if(controller.signal.aborted)throw connectionError();throw malformed()}
+  if(typeof out?.ok!=='boolean')throw malformed();
+  if(!res.ok||!out.ok){
+   const code=out.error||'server';
+   throw failure(code,Object.hasOwn(errors,code)?errors[code]:'Сервис временно недоступен. Повторите после обновления.',code==='temporarily_unavailable');
+  }
   return out;
- }catch(e){if(e.code&&typeof e.code==='string')throw e;throw Error('Соединение прервано. Проверьте состояние записи перед повтором.')}
- finally{clearTimeout(timer)}
+ }catch(e){
+  if(e?.temporary!==undefined)throw e;
+  if(!read)throw failure('network','Соединение прервано. Проверьте состояние записи перед повтором.');
+  if(controller.signal.aborted)throw failure('timeout','Сервер не ответил вовремя.',true);
+  throw connectionError();
+ }finally{clearTimeout(timer)}
+}
+async function readHome(mine,cold,part,base){
+ for(let attempt=0;attempt<2;attempt++){
+  if(seq!==mine)return;
+  if(navigator.onLine===false)throw failure('offline','Нет сети. Загрузка продолжится при подключении.',true);
+  const data={format:decodeGzip?'gzip-v1':'json-v1'};
+  if(part){data.part=part;if(base)data.base=base}
+  else if(ctx.workspace&&revision)data.revision=revision;
+  try{
+   const next=await api('home',data,attempt?10500:8000);
+   if(seq!==mine)return;
+   if(next.unchanged){
+    if(ctx.workspace&&revision&&next.revision===revision)return {...next,workspace:ctx.workspace};
+    throw malformed();
+   }
+   if(next.packed!==undefined){
+    try{
+     const bytes=Uint8Array.from(atob(next.packed),ch=>ch.charCodeAt(0));
+     const stream=new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
+     next.workspace=await new Response(stream).json();
+    }catch{decodeGzip=false;throw malformed()}
+   }
+   const w=next.workspace;
+   if(next.part&&(next.part!==part||!next.revision))throw malformed();
+   if(!w?.counts||!Array.isArray(w.people))throw malformed();
+   if(next.part!=='plans'&&!['assignments','review','followups','events'].every(k=>Array.isArray(w[k])))throw malformed();
+   if(next.part!=='agenda'&&!Array.isArray(w.planning))throw malformed();
+   return next;
+  }catch(error){
+   if(mine!==seq)return;
+   if(attempt||!error.temporary||navigator.onLine===false)throw error;
+   if(cold)loading('Соединение прервалось. Повторяем загрузку…');
+   await new Promise(resolve=>setTimeout(resolve,400));
+  }
+ }
 }
 const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){return iso(Date.now())},
- openEntry:id=>Roadmap.open(ctx,id),openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>Worklist.create(ctx,plan,item),
+ openEntry:id=>withPlans(()=>Roadmap.open(ctx,id)),openTask:id=>withPlans(()=>Worklist.open(ctx,id)),newTask:(plan,item)=>withPlans(()=>Worklist.create(ctx,plan,item)),
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
    const result=await api(action,data);
@@ -43,15 +116,15 @@ const ctx={esc,date,toast,modal,close,api,editing,workspace:null,get today(){ret
    return result;
  }};
 function go(target){close();if(page===target)render();else location.hash=target}
-function navEntry(k){return `<a href="#${k}" class="pn ${k===page?'chosen':''}" ${k===page?'aria-current="page"':''}>${icon(k)}<span>${names[k]}</span>${k==='tasks'&&ctx.workspace.counts.active?`<i>${ctx.workspace.counts.active}</i>`:''}</a>`}
+function navEntry(k){return `<a href="#${k}" class="pn ${k===page?'chosen':''}" ${k===page?'aria-current="page"':''}>${icon(k)}<span>${names[k]}</span>${k==='tasks'&&ctx.workspace?.counts.active?`<i>${ctx.workspace.counts.active}</i>`:''}</a>`}
 const primary=['overview','tasks','calendar','plans'], secondary=['projects','goals','kpis','team','history','settings'];
 function more(){const m=modal('Разделы',`<nav class="more-menu">${secondary.map(navEntry).join('')}</nav>`);m.onclick=e=>{if(e.target.closest('a'))close()}}
 function render(){
- const w=ctx.workspace;if(!w)return;
+ const w=ctx.workspace;if(!w&&!validKey(token))return;
  const deep=location.hash.match(/^#(plans|goals|kpis)\/([a-z0-9_-]{1,120})$/i);
  const route=location.hash.match(/^#projects(?:\/([a-z0-9_-]{1,120})(?:\/(gantt|stages|hist|card))?)?$/i);
  const key=route?'projects':deep?deep[1]:location.hash.slice(1);
- if(key==='review') {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
+ if(key==='review'&&w?.planning) {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
  const next=key==='review'?'tasks':Object.hasOwn(names,key)?key:'overview';
  if(page!==next){window.scrollTo(0,0);page=next}
  document.title=names[page]+' · Плановик COO';
@@ -61,12 +134,17 @@ function render(){
  <div class="surface"><header class="top"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1></div>
  <div class="top-actions"><div class="sync-time"><time>${date(ctx.today)}</time><a id="sync-state" href="#settings"></a></div><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button></div></header>
  <div id="network" role="status" hidden></div>
- ${oldCopy&&page==='overview'?'<button class="legacy" data-do="old">На этом устройстве есть прежняя копия. Проверить перенос →</button>':''}
+ ${page==='overview'?`<button class="legacy" data-do="old" ${oldCopy?'':'hidden'}>На этом устройстве есть прежняя копия. Проверить перенос →</button>`:''}
  <main id="canvas"></main></div>
  <nav class="dock" aria-label="Основная навигация">${primary.map(navEntry).join('')}<button class="pn ${secondary.includes(page)?'chosen':''}" data-do="more">${icon('more')}<span>Ещё</span></button></nav>`;
  paintConnection();
  ctx.el=$('#canvas');
  ctx.refreshTasks=null;
+ if(needsPart(page,w)){
+  if(!w&&!busy&&loadFailure){retryPage(loadFailure);return;}
+  ctx.el.innerHTML=waiting(w?'Загружаем раздел…':bootMessage);
+  return;
+ }
  if(page==='overview')overview(w);
  if(page==='calendar')Agenda.render(ctx);
  if(page==='tasks')Worklist.render(ctx);
@@ -96,8 +174,8 @@ function overview(w){
  <span class="stamp ${x.kind} ${x.day<ctx.today&&x.kind!=='review'?'risk':''}">${shortDate(x.day)}<small>${esc(x.day.slice(0,4))}</small></span>
  <span class="copy"><strong>${esc(x.title)}</strong><small>${esc(x.meta)}</small></span>${icon('right')}</button>
  ${x.kind==='control'&&x.meta.indexOf('Я ·')!==0?`<button data-do="share" data-id="${x.id}" aria-label="Поделиться задачей" title="Поделиться задачей" class="ic share">${icon('link')}</button>`:''}</div>`;
- const plans=w.planning.filter(x=>x.kind==='plan'&&x.status!=='closed').sort((a,b)=>a.period_end.localeCompare(b.period_end));
- const kpis=w.planning.filter(x=>x.kind==='kpi'&&x.status!=='closed');
+ const plans=(w.planning||[]).filter(x=>x.kind==='plan'&&x.status!=='closed').sort((a,b)=>a.period_end.localeCompare(b.period_end));
+ const kpis=(w.planning||[]).filter(x=>x.kind==='kpi'&&x.status!=='closed');
  const decisions=[...reviews,...late].slice(0,5);
  const titles={draft:'Черновик',approved:'Утверждён',closed:'Закрыт'};
  const block=(title,target,inside)=>`<section class="pane"><header><h2>${title}</h2><a href="#${target}">${names[target]}${icon('right')}</a></header>${inside}</section>`;
@@ -109,7 +187,7 @@ function overview(w){
  ${block('Ближайшие даты','calendar',rows.map(openRow).join('')||'<p class="hint">Нет предстоящих встреч и сроков.</p>')}
  ${w.assignments.some(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted')?block('Без срока','tasks',w.assignments.filter(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted').slice(0,3).map(t=>`<button class="line-main" data-do="task" data-id="${t.id}"><span class="copy"><strong>${esc(t.title)}</strong><small>${esc(t.assignee_display)}</small></span>${icon('right')}</button>`).join('')):''}
  </div><div>
- ${block('Планы по периодам','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
+ ${!w.planning?waiting('Загружаем планы и проекты…'):block('Планы по периодам','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
  ${kpis.length?block('Стоимость сделки с КП','kpis',kpis.slice(0,4).map(k=>`<button class="line-main" data-do="entry" data-id="${esc(k.id)}"><span class="copy"><strong>${esc(k.title.replace(/ — сделки с КП$/,''))}</strong><small>${k.planned_quotes==null?'Определить план КП':esc(k.actual_quotes??'—')+' из '+esc(k.planned_quotes)+' КП'}${k.budget==null?' · Указать бюджет':''}</small></span><span class="kprice"><b>${k.cost_limit==null?'—':Number(k.cost_limit).toLocaleString('ru-RU')+' ₽'}</b><small>Ориентир</small></span></button>`).join('')):''}
  </div></div>`;
 }
@@ -153,100 +231,216 @@ function showImport(snapshot){
  <p class="err"></p><button class="btn primary">Перенести в базу</button></div>`);
  const button=box.querySelector('button');button.onclick=async()=>{button.disabled=true;try{const r=await api('import',snapshot);if(snapshot===oldCopy)oldCopy=null;close();await sync(false);toast(r.duplicate?'Копия уже перенесена':'Данные перенесены в планировщик')}catch(e){button.disabled=false;box.querySelector('.err').textContent=e.message}}
 }
-async function checkOld(){
+async function checkOld(key){
  let raw;try{raw=localStorage.getItem(OLD)}catch{return}
  if(!raw)return;
  try{
  const snapshot=JSON.parse(raw),d=snapshot.data;
  if(!d||d.demo_mode||(!['goals','plans','tasks','reports','kpis','audit'].some(k=>d[k]?.length)&&!d.users.some(u=>u.role==='employee'&&!ctx.workspace.people.find(p=>p.name===u.name))))return;
- if(!(await api('import.check',snapshot)).exists)oldCopy=snapshot;
+ if(!(await api('import.check',snapshot)).exists&&key===token&&ctx.workspace){oldCopy=snapshot;const link=$('.legacy');if(link)link.hidden=false}
  }catch{toast('Прежнюю копию не удалось проверить. Она осталась на устройстве.')}
 }
 async function backup(){
  const out=await api('backup');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out.backup)],{type:'application/json'}));a.download='COO-'+ctx.today+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
+function startScreen(message,controls=''){
+ shell.innerHTML=`<div class="start"><img width="46" height="46" src="./static/favicon.svg" alt=""><h1>Плановик COO</h1><p role="status">${esc(message)}</p>${controls}</div>`;
+}
+function waiting(text){
+ return `<section class="pane boot-pane" role="status"><div class="boot-wait" aria-hidden="true"></div>
+ <span class="boot-status">${esc(stale?'Не все данные получены. Нажмите «Обновить».':text)}</span>
+ <div aria-hidden="true" class="boot-rows"><i></i><i></i><i></i></div></section>`;
+}
+function loading(message='Загружаем данные…'){
+ bootMessage=message;draw();
+}
 function landing(message){
- shell.innerHTML=`<div class="start"><img width="48" height="48" src="./static/favicon.svg" alt=""><h1>Плановик COO</h1><p>${esc(message)}</p>${token?'<button class="btn primary" data-do="refresh">Обновить</button>':''}<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn">Открыть</button></form></div>`;
- $('#enter').onsubmit=e=>{e.preventDefault();const key=e.target.querySelector('input').value.trim().match(/#workspace=([a-f0-9]{64})$/);if(!key)return toast('Вставьте личную ссылку целиком.');token=key[1];sync(true)}
+ startScreen(message,'<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn primary">Открыть</button></form>');
+ $('#enter').onsubmit=e=>{
+  e.preventDefault();const key=e.target.querySelector('input').value.trim().match(/#workspace=([a-f0-9]{64})$/);
+  if(!key)return toast('Вставьте личную ссылку целиком.');
+  enterKey(key[1],true);
+ };
+}
+function retryPage(err){
+ loadFailure=err;
+ const message=navigator.onLine===false?'Нет сети. Загрузка продолжится при подключении.':err.message;
+ const controls=`<div class="stack boot-actions">
+ <button class="btn primary" data-do="refresh">Повторить загрузку</button>
+ <button class="btn" data-do="probe">Проверить связь</button>
+ <small id="probe-result" role="status">Повторно вводить личную ссылку не нужно.</small></div>`;
+ const area=$('#canvas');
+ if(!area)return startScreen(message,controls);
+ area.innerHTML=`<section class="pane boot-error"><h2>Нет данных с сервера</h2><p role="status">${esc(message)}</p>${controls}</section>`;
+ paintConnection();
+}
+async function probe(){
+ const result=$('#probe-result');if(!result)return;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),5500);
+ result.textContent='Проверяем доступность сервера…';
+ try{
+  const res=await fetch(API.replace('/owner/planner','/health'),{method:'GET',credentials:'omit',cache:'no-store',signal:ctrl.signal,redirect:'error',referrerPolicy:'no-referrer'});
+  if(!res.ok||!(await res.json()).ok)throw Error();
+  result.textContent='Сервер доступен. Повторяем загрузку…';
+  if(result.isConnected&&!busy&&token)await sync(true);
+ }catch{
+  result.textContent=navigator.onLine===false?'Устройство не в сети.':'Браузер не получил ответ от сервера. Попробуйте другую сеть, например мобильный интернет.';
+ }finally{clearTimeout(timer)}
+}
+function draw(){
+ try{render()}catch{
+  startScreen('Данные получены, но раздел не открылся. Обновите приложение.',
+   '<button class="btn primary" data-do="reload">Обновить приложение</button><a href="#overview">К обзору</a>');
+ }
 }
 function paintConnection(){
  const link=$('#sync-state'),notice=$('#network');
  if(!link||!notice)return;
+ if(!ctx.workspace){
+  link.textContent=loadFailure?'Нет связи':'Подключение…';link.title=loadFailure?'Нет ответа от сервера':'Подключаемся к общей базе';
+  notice.hidden=true;return;
+ }
  const down=navigator.onLine===false;
  link.textContent=down?'Нет сети':stale?'Нет связи':'Общая база · '+time(lastSync);
  link.title='Последний ответ сервера '+date(iso(lastSync))+' в '+time(lastSync)+' МСК. Данные и доступ';
  link.classList.toggle('warn',stale||down);
  notice.hidden=!down&&!stale;
- notice.textContent=notice.hidden?'':'Нет связи с сервером. Показаны данные за '+date(iso(lastSync))+' на '+time(lastSync)+' МСК. Проверьте соединение и обновите данные.';
+ notice.textContent=notice.hidden?'':(down?'Нет сети. ':'Обновить все данные не удалось. ')+'Последний ответ '+date(iso(lastSync))+' в '+time(lastSync)+' МСК.';
+ if(!notice.hidden&&notice.appendChild){
+  const button=document.createElement('button');button.className='boot-retry';button.dataset.do='refresh';button.textContent='Обновить';notice.appendChild(button);
+ }
 }
 function editing(){
  return document.hidden||dialog.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
 }
 function pullChanges(force=false){
- if(!ctx.workspace||busy||editing()||navigator.onLine===false)return;
+ if(busy||editing()||navigator.onLine===false||!validKey(token))return;
+ if(!ctx.workspace){
+  if(canRetry&&(force||Date.now()-lastAttempt>1500))return sync(false);
+  return;
+ }
  if(!force&&!stale&&Date.now()-lastSync<1500)return;
  return sync(false,true);
 }
+// Choose the smallest useful first screen. Never merge parts of different revisions.
+function firstPart(){
+ return /^#(projects|plans|tasks|goals|kpis|review)(\/|$)/.test(location.hash)?'plans':'agenda';
+}
+function needsPart(page,w){
+ if(!w)return true;
+ if(['team','history','settings'].includes(page))return false;
+ return ['overview','calendar'].includes(page)?!w.events:!w.planning;
+}
+function withPlans(fn){
+ if(ctx.workspace?.planning)return fn();
+ if(!ctx.workspace)return;
+ pendingAction=fn;
+ if(!busy)sync(false);
+ else toast('Загружаем данные для карточки…');
+}
+function beginSession(){
+ if(!initial)return;
+ initial=false;
+ try{localStorage.setItem(ACCESS,token)}catch{}
+ forgetPending();
+}
 async function sync(feedback,background=false){
- const mine=++seq;busy=true;
+ const mine=++seq,cold=!ctx.workspace;busy=true;canRetry=false;
  const control=$('[data-do="refresh"]');if(control)control.disabled=true;
+ if(cold){loadFailure=null;loading()}
  try{
-  const {workspace}=await api('home');if(mine!==seq||background&&editing())return;
-  const unchanged=background&&iso(lastSync)===ctx.today&&JSON.stringify(ctx.workspace)===JSON.stringify(workspace);
+  let result=await readHome(mine,cold,cold?firstPart():null);
+  if(!result||mine!==seq||background&&editing())return;
+  await modulesReady;
+  if(mine!==seq||background&&editing())return;
+  let preserve=false;
+  if(result.part){
+   ctx.workspace=result.workspace;revision='';lastSync=Date.now();stale=false;
+   beginSession();draw();
+   const other=result.part==='plans'?'agenda':'plans';
+   const rest=await readHome(mine,false,other,result.revision);
+   if(!rest||mine!==seq)return;
+   if(rest.part){
+    if(rest.revision!==result.revision||rest.part!==other)throw malformed();
+    preserve=page!=='overview'&&!needsPart(page,ctx.workspace);
+    result={workspace:{...result.workspace,...rest.workspace},revision:rest.revision};
+   }else{
+    // Data changed between requests. The server supplied a fresh complete response.
+    result=rest;
+   }
+  }
+  const {workspace}=result;
+  const unchanged=background&&iso(lastSync)===ctx.today&&
+   (result.unchanged===true||JSON.stringify(ctx.workspace)===JSON.stringify(workspace));
   if(unchanged&&page==='tasks'&&ctx.refreshTasks)await ctx.refreshTasks();
   if(mine!==seq||background&&editing())return;
-  ctx.workspace=workspace;lastSync=Date.now();stale=false;
-  if(!background){try{localStorage.setItem(ACCESS,token)}catch{}}
-  if(initial){initial=false;await checkOld()}
-  if(mine!==seq)return;
-  if(!unchanged)render();
-  else paintConnection();
-  if(feedback)toast('Данные обновлены');
+  ctx.workspace=workspace;revision=result.revision||'';lastSync=Date.now();stale=false;
+  beginSession();
+  if(!unchanged&&!preserve)draw();else paintConnection();
+  if(!legacyChecked){legacyChecked=true;void checkOld(token)}
+  const fn=pendingAction;pendingAction=null;
+  if(fn)fn();
+  if(feedback&&!cold)toast('Данные обновлены');
  }catch(e){
   if(mine!==seq)return;
-  if(e.code==='forbidden'){ctx.workspace=null;close();landing(e.message)}
-  else if(!ctx.workspace||!$('#network'))landing('Не удалось загрузить планировщик. Проверьте соединение и обновите данные.');
-  else {stale=true;paintConnection()}
+  pendingAction=null;
+  if(e.code==='forbidden'){
+   try{if(localStorage.getItem(ACCESS)===token)localStorage.removeItem(ACCESS)}catch{}
+   forgetPending();token='';ctx.workspace=null;revision='';canRetry=false;
+   if(dialog.open)close();
+   landing(errors.forbidden);
+  }else if(!ctx.workspace){
+   lastAttempt=Date.now();canRetry=!!e.temporary||e.code==='rate_limit';
+   retryPage(e.code?e:connectionError());
+  }else{
+   stale=true;paintConnection();
+   if(ctx.el?.querySelector?.('.boot-status'))ctx.el.querySelector('.boot-status').textContent='Часть данных недоступна. Повторите загрузку.';
+   if(feedback)toast(e.message);
+  }
  }finally{if(mine===seq)busy=false;if(control)control.disabled=false}
 }
 function handleLink(){
  const hash=location.hash;if(!hash.startsWith('#workspace='))return false;
- const match=hash.match(/^#workspace=([a-f0-9]{64})$/);history.replaceState(null,'',location.pathname+'#overview');
- if(!match){landing('Ссылка неполная. Откройте её целиком.');return true}
- token=match[1];sync(false);return true;
+ const match=hash.match(/^#workspace=([a-f0-9]{64})$/);
+ history.replaceState(null,'',location.pathname+(location.search||'')+'#overview');
+ if(!match){if(ctx.workspace){toast('Ссылка неполная.');draw()}else landing('Ссылка неполная. Откройте её целиком.');return true}
+ enterKey(match[1],false);return true;
 }
 shell.addEventListener('click',async e=>{
  const button=e.target.closest('[data-do]');if(!button)return;
  const id=button.dataset.id;try{
  switch(button.dataset.do){
  case 'more':more();break;
- case 'refresh':await sync(true);break;
+ case 'refresh':if(!busy)await sync(true);break;
+ case 'probe':button.disabled=true;await probe();break;
+ case 'reload':location.reload();break;
  case 'new-task':ctx.newTask();break;
  case 'task':ctx.openTask(id);break;
  case 'filter':ctx.listTasks(id);break;
- case 'share':Worklist.open(ctx,id,null,true);break;
+ case 'share':withPlans(()=>Worklist.open(ctx,id,null,true));break;
  case 'event':Agenda.open(ctx,id);break;
  case 'new-event':Agenda.open(ctx,null,ctx.today);break;
  case 'entry':Roadmap.open(ctx,id);break;
- case 'new-plan':Roadmap.create(ctx,'plan');break;
+ case 'new-plan':withPlans(()=>Roadmap.create(ctx,'plan'));break;
  case 'person':editPerson(id);break;
  case 'old':showImport(oldCopy);break;
  case 'backup':button.disabled=true;await backup();break;
- case 'logout':++seq;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
+ case 'logout':++seq;forgetPending();revision='';canRetry=false;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
  }
  }catch(err){toast(err.message)}finally{button.disabled=false}
 });
-window.addEventListener('hashchange',()=>{close();if(location.hash.startsWith('#projects'))window.scrollTo(0,0);if(!handleLink())render()});
+window.addEventListener('hashchange',()=>{pendingAction=null;close();if(location.hash.startsWith('#projects'))window.scrollTo(0,0);if(!handleLink())draw()});
 document.addEventListener('visibilitychange',()=>pullChanges());
 window.addEventListener('focus',()=>pullChanges());
 window.addEventListener('offline',()=>{stale=true;paintConnection()});
 window.addEventListener('online',()=>pullChanges(true));
 window.addEventListener('pageshow',e=>{if(e.persisted)pullChanges(true)});
 dialog.addEventListener('close',()=>{if(stale||Date.now()-lastSync>15000)pullChanges()});
-setInterval(()=>pullChanges(),60000);
+setInterval(()=>pullChanges(true),60000);
 if(!handleLink()){
- try{token=localStorage.getItem(ACCESS)||''}catch{}
- if(/^[a-f0-9]{64}$/.test(token))sync(false);else landing('Войдите по личной ссылке, чтобы увидеть свои планы и задачи.');
+ token=readPending();
+ if(!token)try{token=localStorage.getItem(ACCESS)||''}catch{}
+ if(validKey(token))sync(false);else landing('Войдите по личной ссылке, чтобы увидеть свои планы и задачи.');
 }
 })();
