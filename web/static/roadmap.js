@@ -63,20 +63,25 @@
   }
   function calc(r) {
     const n=r.actual_quotes,p=r.planned_quotes;
+    const scale2027=r.period_start>='2027-01-01'&&r.period_end<='2027-12-31';
     const cents=x=>Math.round(x*100);
     const cost=r.actual_cost==null?null:cents(r.actual_cost);
     const saving=n!=null&&cost!=null&&r.cost_limit!=null?Math.max(0,cents(r.cost_limit)*n-cost):null;
-    const result={price:n>0&&cost!=null?Math.round(cost/n)/100:null,percent:n!=null&&p>0?Math.round(10000*n/p)/100:null,
-      savings:saving==null?null:saving/100,bonus:null,awarded:false};
-    if(r.direction!=='cabins') result.note='Условия премирования по опалубке пока не утверждены.';
+    const result={price:n>0&&cost!=null?Math.round(cost/n)/100:null,percent:n!=null&&p>0?(scale2027?Math.floor(10000*n/p)/100:Math.round(10000*n/p)/100):null,
+      savings:saving==null?null:saving/100,bonus:null,rate:null,awarded:false};
+    if(r.direction!=='cabins') result.note='Условия премии за стоимость КП по опалубке пока не утверждены.';
     else if(!p||!['approved','closed'].includes(r.status)) result.note='Премия рассчитывается после утверждения плана.';
     else if(saving==null) result.note='Для расчёта нужны количество сделок, расходы и ориентир стоимости.';
     else {
       result.awarded=r.status==='closed'&&r.fact_verified===true;
-      result.bonus=n>=p&&r.quality_confirmed===true?Math.floor((saving+5)/10)/100:0;
-      result.note=n<p?'Количество сделок ниже плана.':!r.quality_confirmed?'Качество КП ещё не подтверждено.':
+      const rate=scale2027?(n>=p?10:n*10>=p*9?9:n*5>=p*4?8:5):(n>=p?10:0);
+      result.rate=rate;
+      result.bonus=r.quality_confirmed===true?(scale2027?Math.floor((saving*rate+50)/100)/100:
+        n>=p?Math.floor((saving+5)/10)/100:0):0;
+      result.note=!rate?'Количество сделок ниже плана.':!r.quality_confirmed?'Качество КП ещё не подтверждено.':
         !saving?'Экономии нет.':!r.fact_verified?'Фактические данные требуют подтверждения.':
-        !result.awarded?'Итоговая премия фиксируется после закрытия месяца.':'Премия за месяц зафиксирована.';
+        !result.awarded?(scale2027?'Предварительный расчёт до закрытия месяца.':'Итоговая премия фиксируется после закрытия месяца.'):
+        scale2027?'Расчёт по закрытому периоду.':'Премия за месяц зафиксирована.';
     }
     return result;
   }
@@ -207,18 +212,20 @@
   const para=(title,value)=>value?`<div class="rm-info"><b>${e(title)}</b><p>${e(value)}</p></div>`:'';
   function metrics(r) {
     const c=calc(r);
+    const scale2027=r.period_start>='2027-01-01'&&r.period_end<='2027-12-31';
     return `<div class="rm-metrics">
       ${stat('Ориентир за КП',rub(r.cost_limit))}${stat('Факт за КП',rub(c.price))}
       ${stat('План КП',fmt(r.planned_quotes))}${stat('Факт КП',fmt(r.actual_quotes))}
       ${stat('Бюджет',rub(r.budget))}${stat('Расходы',rub(r.actual_cost))}
       ${stat('Выполнение плана',c.percent==null?'—':fmt(c.percent)+' %')}${stat('Экономия',rub(c.savings))}
-      ${r.direction==='cabins'?stat(c.awarded?'Итоговая премия':'Расчёт премии',rub(c.bonus)):''}
+      ${r.direction==='cabins'?stat(c.awarded?(scale2027?'Премия за закрытый период':'Итоговая премия'):'Расчёт премии',rub(c.bonus)):''}
+      ${r.direction==='cabins'&&scale2027&&c.rate!=null?stat('Ставка премии',fmt(c.rate)+' %'):''}
       ${stat('Проверка факта',r.fact_verified?'Подтверждён':'Не подтверждён')}
       </div>
       <p class="rm-note">${e(c.note)}</p>
       <details class="rm-help"><summary>Порядок расчёта</summary>
       <p>${help.kpi} Экономия равна разнице между нормативом на фактическое количество сделок и расходами, если она положительная.</p>
-      ${r.direction==='cabins'?'<p>Премия составляет 10% экономии при выполнении утверждённого плана по количеству и подтверждении качества КП. Итог фиксируется при закрытии месяца после проверки факта.</p>':''}</details>`;
+      ${r.direction==='cabins'?(scale2027?'<p>В 2027 году премия рассчитывается от положительной разницы к нормативу. Выполнение плана от 100% даёт 10%, от 90% до 100% без включения 100% даёт 9%, от 80% до 90% без включения 90% даёт 8%, ниже 80% даёт 5%. Качество КП должно быть подтверждено. После проверки и закрытия месяца показывается итог расчёта.</p>':'<p>Премия составляет 10% экономии при выполнении утверждённого плана по количеству и подтверждении качества КП. Итог фиксируется при закрытии месяца после проверки факта.</p>'):''}</details>`;
   }
   function description(ctx,r,canDelegate=false,compact=false) {
     const parent=byId(ctx,r.parent_id);
@@ -406,6 +413,10 @@
     return {...targets,count,alt,spent,unknown:count-alt-s.avito,cost:count?spent/count:null,
       sources,baseMet:alt>=targets.base,stretchMet:alt>=targets.stretch&&sources>=targets.requiredSources};
   }
+  function quoteChannelSummary(q,s) {
+    return stat('КП вне Авито',s?fmt(q.alt):'Нет данных')+
+      stat('Доля КП вне Авито',s&&q.count?fmt(Math.round(10000*q.alt/q.count)/100)+' %':'Нет данных');
+  }
   function mountQuoteControl(ctx,host,r) {
     const c=r.marketing_control,start=r.period_start,end=r.period_end;
     if(!host||r.kind!=='plan'||!c)return;
@@ -446,11 +457,8 @@
           ${stat('Расход / бюджет',rub(q.spent)+' / '+rub(c.budget))}
           ${stat('Стоимость / ориентир',rub(q.cost)+' / '+rub(c.unit))}
           ${s?stat('Остаток бюджета',rub(c.budget-q.spent))+stat('Отклонение за сделку',diff===null?'—':signed(diff)):''}
-          <div class="rm-h-share">Вне Авито · ${fmt(q.alt)} из ${fmt(q.base)}${s?' · '+fmt(q.alt*100/q.plan)+'% от плана':''}
-          ${s?`<progress aria-label="Сделки из других каналов" max="${q.base}" value="${Math.min(q.base,q.alt)}"></progress>`:''}</div>
+          ${quoteChannelSummary(q,s)}
         </div>
-        <div class="rm-note">Цель вне Авито — ${fmt(c.other_pct)}% плана. Повышенная — ${fmt(c.stretch_pct)}% (${fmt(q.stretch)} КП). Для неё нужны каналы с ${fmt(c.min_source)} КП и более · ${fmt(q.sources)} из ${fmt(q.requiredSources)}.</div>
-        ${s?`<div class="rm-note">${q.stretchMet?'Повышенная цель вне Авито достигнута':q.baseMet?'Основная цель вне Авито достигнута':'До цели вне Авито ещё '+fmt(q.base-q.alt)+' КП'}</div>`:''}
         ${s?`<details><summary>По направлениям и каналам</summary>
           <div class="rm-metrics">${counts.map(([k,label])=>stat(label+' · КП / расход',fmt(s[k])+' / '+rub(s[k+'_cost']))).join('')}
             ${counts.map(([k,label])=>stat(label+' · цена КП',s.unallocated||!s[k]?'—':rub(s[k+'_cost']/s[k]))).join('')}
@@ -754,5 +762,5 @@
   }
   const create=(ctx,kind,parentId)=>edit(ctx,kind,null,parentId);
   root.Roadmap={render,open,create};
-  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,quoteTotals,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
+  if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,quoteTotals,quoteChannelSummary,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
 })(typeof window==='undefined'?globalThis:window);

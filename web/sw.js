@@ -1,6 +1,6 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = '9fd8c2cc1f6788aa';
+const RELEASE = '7b77edb0b6113978';
 const FILES = [
   "./manifest.webmanifest",
   "./static/agenda.css?v=30ad0ad867a2",
@@ -27,7 +27,7 @@ const FILES = [
   "./static/pwa.css?v=14b5eebd0047",
   "./static/pwa.js?v=1523554883a3",
   "./static/roadmap.css?v=2b492361ca2a",
-  "./static/roadmap.js?v=e7f2bd684fd6",
+  "./static/roadmap.js?v=7b049feaf48b",
   "./static/worklist.css?v=102bb62ad967",
   "./static/worklist.js?v=805c5b084e58"
 ];
