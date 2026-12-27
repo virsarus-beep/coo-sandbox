@@ -212,6 +212,11 @@ function overview(w){
  ${x.kind==='control'&&x.meta.indexOf('Я ·')!==0?`<button data-do="share" data-id="${x.id}" aria-label="Поделиться задачей" title="Поделиться задачей" class="ic share">${icon('link')}</button>`:''}</div>`;
  const plans=(w.planning||[]).filter(x=>x.kind==='plan'&&x.status!=='closed').sort((a,b)=>a.period_end.localeCompare(b.period_end));
  const kpis=(w.planning||[]).filter(x=>x.kind==='kpi'&&x.status!=='closed');
+ const kpiPreview=k=>{
+  const generic=window.GenericMetrics;
+  if(generic?.isGeneric(k))return `<button class="line-main" data-do="entry" data-id="${esc(k.id)}"><span class="copy"><strong>${esc(k.title)}</strong><small>Факт: ${esc(generic.describeFact(k))}</small></span><span class="kprice"><b>${esc(generic.target(k))}</b><small>Ориентир</small></span></button>`;
+  return `<button class="line-main" data-do="entry" data-id="${esc(k.id)}"><span class="copy"><strong>${esc(k.title.replace(/ — сделки с КП$/,''))}</strong><small>${k.planned_quotes==null?'Определить план КП':esc(k.actual_quotes??'—')+' из '+esc(k.planned_quotes)+' КП'}${k.budget==null?' · Указать бюджет':''}</small></span><span class="kprice"><b>${k.cost_limit==null?'—':Number(k.cost_limit).toLocaleString('ru-RU')+' ₽'}</b><small>Ориентир</small></span></button>`;
+ };
  const decisions=[...reviews,...late].slice(0,5);
  const titles={draft:'Черновик',approved:'Утверждён',closed:'Закрыт'};
  const block=(title,target,inside)=>`<section class="pane"><header><h2>${title}</h2><a href="#${target}">${names[target]}${icon('right')}</a></header>${inside}</section>`;
@@ -224,7 +229,7 @@ function overview(w){
  ${w.assignments.some(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted')?block('Без срока','tasks',w.assignments.filter(x=>!x.due_date&&!x.followup_date&&x.status!=='submitted').slice(0,3).map(t=>`<button class="line-main" data-do="task" data-id="${t.id}"><span class="copy"><strong>${esc(t.title)}</strong><small>${esc(t.assignee_display)}</small></span>${icon('right')}</button>`).join('')):''}
  </div><div>
  ${!w.planning?waiting('Загружаем планы и проекты…'):block('Планы по периодам','plans',plans.slice(0,4).map(p=>`<button class="line-main" data-do="entry" data-id="${esc(p.id)}"><span class="copy"><strong>${esc(p.title)}</strong><small>${date(p.period_start)} – ${date(p.period_end)}${p.statistics?.total?' · '+p.statistics.done+' / '+p.statistics.total:''}</small></span><span class="tag">${titles[p.status]||'План'}</span></button>`).join('')||'<p class="hint">Укажите период и ожидаемый результат в разделе «Планы».</p>')}
- ${kpis.length?block('Стоимость сделки с КП','kpis',kpis.slice(0,4).map(k=>`<button class="line-main" data-do="entry" data-id="${esc(k.id)}"><span class="copy"><strong>${esc(k.title.replace(/ — сделки с КП$/,''))}</strong><small>${k.planned_quotes==null?'Определить план КП':esc(k.actual_quotes??'—')+' из '+esc(k.planned_quotes)+' КП'}${k.budget==null?' · Указать бюджет':''}</small></span><span class="kprice"><b>${k.cost_limit==null?'—':Number(k.cost_limit).toLocaleString('ru-RU')+' ₽'}</b><small>Ориентир</small></span></button>`).join('')):''}
+ ${kpis.length?block('Показатели','kpis',kpis.slice(0,4).map(kpiPreview).join('')):''}
  </div></div>`;
 }
 function team(w){

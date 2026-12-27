@@ -1,6 +1,7 @@
 /* Period plans, commitments and KPIs. Documents always come from the owner workspace. */
 (function(root){
   'use strict';
+  const generic=root.GenericMetrics||(typeof require==='function'?require('./generic-metrics.js'):null);
   const kinds={goal:'Обязательство',plan:'План',kpi:'Показатель'};
   const directions={marketing:'Маркетинг',support:'Сопровождение',cabins:'Бытовки',formwork:'Аренда опалубки',
     operations:'Управление компанией',automation:'Автоматизация',sales:'Продажи',logistics:'Логистика'};
@@ -8,7 +9,7 @@
   const help={
     goal:'Какой результат компания получит к указанной дате? Укажите способ проверки и полномочия, затем добавьте планы на периоды.',
     plan:'Выберите обязательство или план на более длинный период. Опишите ожидаемый результат и разбейте работу на задачи с исполнителями и сроками.',
-    kpi:'Учитывайте каждую сделку один раз после передачи клиенту коммерческого предложения. Стоимость сделки равна расходам на маркетинг, делённым на количество таких сделок.'
+    kpi:'Укажите период и ориентир, затем вручную внесите подтверждённый факт. Правила расчёта приведены в карточке показателя.'
   };
   const labels={draft:'Черновик',approved:'Утверждено',closed:'Закрыто',proposal:'На согласовании'};
   const scopes={live:'Открытые',draft:'Черновики',approved:'Утверждённые',proposal:'На согласовании',closed:'Закрытые',all:'Все статусы'};
@@ -101,6 +102,7 @@
         children?`<span class="rm-stat"><small>Связанные записи</small><b>${children}</b></span>`:'<small>Нет задач</small>';
     }
     if(r.kind==='goal') return stat('Связанные записи',children);
+    if(generic?.isGeneric(r)) return `<span class="rm-mini">${stat('Ориентир',generic.target(r))}${stat('Факт',generic.describeFact(r))}</span>`;
     const c=calc(r);
     return `<span class="rm-mini">${stat('Ориентир',rub(r.cost_limit))}${stat('Факт / план КП',fmt(r.actual_quotes)+' / '+fmt(r.planned_quotes))}${stat('Стоимость КП',rub(c.price))}</span>`;
   }
@@ -121,7 +123,7 @@
   }
   function filterSheet(ctx,kind,s,available) {
     const box=ctx.modal('Фильтры',`<form class="rm-dialog rm-editor" autocomplete="off">
-      ${kind==='kpi'?'':dropdown('horizon','Период',[['','Все периоды'],...Object.entries(horizons)],s.horizon)}
+      ${dropdown('horizon','Период',[['','Все периоды'],...Object.entries(horizons)],s.horizon)}
       ${dropdown('direction','Направление',[['','Все направления'],...available],s.direction)}
       <div class="rm-actions">${button('clear','Сбросить')}<button class="btn primary" type="submit">Применить</button></div>
     </form>`);
@@ -156,7 +158,7 @@
         ${button('scope',scopes[s.scope],'view-picker','aria-haspopup="dialog"')}
         ${button('filters',icon('filter')+'Фильтры'+(applied?`<b>${applied}</b>`:''),'rm-filter'+(applied?' applied':''),'aria-haspopup="dialog"')}
         <select data-rm-key="scope" aria-label="Статус">${options(Object.entries(scopes),s.scope)}</select>
-        ${!isKpi?`<select data-rm-key="horizon" aria-label="Горизонт планирования">${options([['','Все периоды'],...Object.entries(horizons)],s.horizon)}</select>`:''}
+        <select data-rm-key="horizon" aria-label="Горизонт планирования">${options([['','Все периоды'],...Object.entries(horizons)],s.horizon)}</select>
         <select data-rm-key="direction" aria-label="Направление">${options([['','Все направления'],...available],s.direction)}</select>
         <button type="button" class="ic" data-rm="help" aria-haspopup="dialog" aria-label="${helpTitles[kind]}" title="${helpTitles[kind]}">${icon('help')}</button>
       </div>
@@ -224,7 +226,7 @@
       </div>
       <p class="rm-note">${e(c.note)}</p>
       <details class="rm-help"><summary>Порядок расчёта</summary>
-      <p>${help.kpi} Экономия равна разнице между нормативом на фактическое количество сделок и расходами, если она положительная.</p>
+      <p>Учитывайте сделку один раз после передачи клиенту КП. Стоимость сделки равна расходам на маркетинг, делённым на количество таких сделок. Экономия равна разнице между нормативом на фактическое количество сделок и расходами, если она положительная.</p>
       ${r.direction==='cabins'?(scale2027?'<p>В 2027 году премия рассчитывается от положительной разницы к нормативу. Выполнение плана от 100% даёт 10%, от 90% до 100% без включения 100% даёт 9%, от 80% до 90% без включения 90% даёт 8%, ниже 80% даёт 5%. Качество КП должно быть подтверждено. После проверки и закрытия месяца показывается итог расчёта.</p>':'<p>Премия составляет 10% экономии при выполнении утверждённого плана по количеству и подтверждении качества КП. Итог фиксируется при закрытии месяца после проверки факта.</p>'):''}</details>`;
   }
   function description(ctx,r,canDelegate=false,compact=false) {
@@ -523,6 +525,7 @@
   function open(ctx,id) {
     const r=byId(ctx,id);
     if(!r) return ctx.toast('Запись недоступна');
+    if(generic?.isGeneric(r))return generic.open(ctx,id);
     const kids=attached(ctx,id);
     const kpi=r.kind==='kpi', proposal=!!r.proposal, current=r.status||'draft';
     const closed=current==='closed';
@@ -742,7 +745,7 @@
         if(current&&attached(ctx,current.id).some(child=>child.period_start<doc.period_start||child.period_end>doc.period_end)) return issue(form,'В новый период не входят все связанные планы и показатели.');
         if(kpi) {
           for(const k of ['planned_quotes','cost_limit','budget']) doc[k]=num(k);
-          if(entries(ctx).some(other=>other.kind==='kpi'&&other.id!==current?.id&&other.direction===doc.direction&&
+          if(entries(ctx).some(other=>other.kind==='kpi'&&!generic?.isGeneric(other)&&other.id!==current?.id&&other.direction===doc.direction&&
             other.period_start===doc.period_start&&(other.assignee_display||null)===doc.assignee_display)) return issue(form,'Показатель по этому направлению и ответственному за месяц уже есть.');
         } else {
           doc.outcome=val('outcome');doc.measure=val('measure')||null;doc.authority=val('authority')||null;
@@ -760,7 +763,7 @@
       return save(ctx,form,'save',{...(current?{id:current.id,version:current.version}:{}),kind,document:doc});
     };
   }
-  const create=(ctx,kind,parentId)=>edit(ctx,kind,null,parentId);
+  const create=(ctx,kind,parentId)=>kind==='kpi'&&generic?generic.create(ctx,parentId,()=>edit(ctx,kind,null,parentId)):edit(ctx,kind,null,parentId);
   root.Roadmap={render,open,create};
   if(typeof module!=='undefined'&&module.exports) module.exports={horizon,range,calc,quoteTotals,quoteChannelSummary,baseDoc,defaultRange,line,weeklyTasks,open,matching,scopeItems};
 })(typeof window==='undefined'?globalThis:window);

@@ -1,6 +1,6 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = '7b77edb0b6113978';
+const RELEASE = '9fcdce152641621c';
 const FILES = [
   "./manifest.webmanifest",
   "./static/agenda.css?v=30ad0ad867a2",
@@ -13,13 +13,14 @@ const FILES = [
   "./static/fonts/Manrope_700Bold.ttf",
   "./static/gantt.css?v=9a16ae33fbda",
   "./static/gantt.js?v=dfaa63cf94fb",
+  "./static/generic-metrics.js?v=ffb36ed8e7c2",
   "./static/icon-192.png",
   "./static/icon-512.png",
   "./static/icon-maskable-512.png",
   "./static/notifications.css?v=7e4b1902c310",
   "./static/notifications.js?v=0fc4fe190d1d",
   "./static/planner.css?v=f5edd3740e09",
-  "./static/planner.js?v=69bbe642a87f",
+  "./static/planner.js?v=f67db60a2517",
   "./static/project-editor.css?v=8694d81a56dd",
   "./static/project-editor.js?v=2d27175f9f70",
   "./static/projects.css?v=0dc3cf74b730",
@@ -27,7 +28,7 @@ const FILES = [
   "./static/pwa.css?v=14b5eebd0047",
   "./static/pwa.js?v=1523554883a3",
   "./static/roadmap.css?v=2b492361ca2a",
-  "./static/roadmap.js?v=7b049feaf48b",
+  "./static/roadmap.js?v=447ea1d6f941",
   "./static/worklist.css?v=102bb62ad967",
   "./static/worklist.js?v=805c5b084e58"
 ];
