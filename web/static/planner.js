@@ -253,7 +253,7 @@ const journalNames={'project.save':'Сохранён проект','project.sche
 async function historyView(el){
  el.innerHTML='<p class="hint">Загружаем историю…</p>';
  try{const {rows}=await api('history');
- const statuses={in_progress:'В работе',submitted:'На проверке',done:'Выполнена',assigned:'Новая',archived:'В архиве'};
+ const statuses={in_progress:'В работе',submitted:'На проверке',done:'Выполнена',assigned:'Новая',opened:'Открыта',archived:'В архиве'};
  const byDate=new Map();
  for(const r of rows){
    const day=iso(r.at);

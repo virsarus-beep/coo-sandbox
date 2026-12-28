@@ -376,7 +376,7 @@
       groups.get(label).push(t);
     }
     if(!groups.size)return '';
-    const names={assigned:'Новая',in_progress:'В работе',submitted:'На проверке',done:'Выполнена'};
+    const names={assigned:'Новая',opened:'Открыта',in_progress:'В работе',submitted:'На проверке',done:'Выполнена'};
     let firstPending=true;
     const sections=Array.from(groups,([label,items])=>{
       const done=items.filter(t=>t.status==='done').length;
@@ -385,7 +385,7 @@
       return `<details${next&&items.length<=4?' open':''}>
         <summary><span>${done} / ${items.length}</span>${e(label)}</summary>
         ${items.map(t=>`<button type="button" class="rm-week-task" data-task="${e(t.id)}">
-          <span><strong>${e(t.title)}</strong><small>${e(t.assignee_display)} · ${e(names[t.status]||'—')}</small></span>
+          <span><strong>${e(t.title)}</strong><small>${e(t.assignee_display)} · ${e(names[t.status==='assigned'&&t.assignee_display!=='Я'&&(t.display_status==='opened'||t.first_opened_at)?'opened':t.status]||'Неизвестно')}</small></span>
           <span>${t.due_date?'':t.followup_date?'<small>Контроль</small>':''}${day(t)?e(t.due_label||date(day(t))):'Без срока'}</span>
         </button>`).join('')}</details>`;
     });

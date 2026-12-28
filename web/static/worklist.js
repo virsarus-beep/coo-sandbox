@@ -2,10 +2,10 @@
 (function (root) {
   'use strict';
   const labels = {
-    active:'Активные', assigned:'Новые', in_progress:'В работе', submitted:'На проверке',
+    active:'Активные', assigned:'Новые', opened:'Открытые', in_progress:'В работе', submitted:'На проверке',
     overdue:'Просрочены', today:'На дату', control:'Контроль', done:'Выполнены', archived:'Архив', all:'Все'
   };
-  const names = {assigned:'Новая', in_progress:'В работе', submitted:'На проверке', done:'Выполнена', archived:'В архиве'};
+  const names = {assigned:'Новая', opened:'Открыта', in_progress:'В работе', submitted:'На проверке', done:'Выполнена', archived:'В архиве'};
   const sorts = {due:'Ближайшая дата', updated:'По изменению', new:'Сначала новые', person:'По исполнителю'};
   const paths = {
     plus:'M12 5v14M5 12h14', search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22',
@@ -102,7 +102,9 @@
     };
     form.querySelector('[data-clear]').onclick=()=>apply({plan_id:null,assignee:null,from:null,to:null,sort:'due'});
   }
-  function chip(t) { return `<span class="wl-chip wl-${esc(t.status)}">${esc(names[t.status]||'—')}</span>`; }
+  // A link opening is a separate, automatically recorded stage, not the start of work.
+  const displayStatus = t => t.status==='assigned'&&t.assignee_display!=='Я'&&(t.display_status==='opened'||t.first_opened_at)?'opened':t.status;
+  function chip(t) { const status=displayStatus(t);return `<span class="wl-chip wl-${esc(status)}">${esc(names[status]||'Неизвестно')}</span>`; }
   function row(t,today) {
     const late=!closed(t)&&t.due_date&&t.due_date<today;
     const due=dueLabel(t);
@@ -268,10 +270,10 @@
       </details>`);
     box.querySelector('[data-back]').onclick=()=>details(ctx,t);
     const preview=box.querySelector('.wl-employee');
-    import('./assignment.js?v=0a8f75c15f4c').then(module=>{
+    import('./assignment.js?v=79a7c2849da0').then(module=>{
       if(!box.isConnected)return;
       const shadow=preview.attachShadow({mode:'open'});
-      shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=8619714af899">
+      shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=318b0bee8979">
         <div class="assignment-shell">
           <header class="topbar"><img src="./static/favicon.svg?v=7aab92600f2a" alt="" width="24" height="24"><div class="brand">Плановик <span>COO</span></div><span class="connection saved">Сохранено</span></header>
           <div>${module.taskMarkup(t,{preview:true})}</div>
@@ -612,5 +614,5 @@
     }
   }
   root.Worklist={render,open,filter,clearCache,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
-  if(typeof module!=='undefined'&&module.exports)module.exports={periodEnd,periodIndex,dueLabel,categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
+  if(typeof module!=='undefined'&&module.exports)module.exports={displayStatus,periodEnd,periodIndex,dueLabel,categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
 })(globalThis);

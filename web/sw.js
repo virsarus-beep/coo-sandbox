@@ -1,6 +1,6 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = 'd20077e048d80fa4';
+const RELEASE = 'ba9313157ed9bbe2';
 const FILES = [
   "./manifest.webmanifest",
   "./static/agenda.css?v=30ad0ad867a2",
@@ -11,8 +11,8 @@ const FILES = [
   "./static/fonts/IBMPlexSans_400Regular.ttf",
   "./static/fonts/IBMPlexSans_700Bold.ttf",
   "./static/fonts/Manrope_700Bold.ttf",
-  "./static/gantt.css?v=1aa18c8bcca9",
-  "./static/gantt.js?v=b704802bffdb",
+  "./static/gantt.css?v=ce26edb3415e",
+  "./static/gantt.js?v=b0ebc4b2b248",
   "./static/generic-metrics.js?v=ffb36ed8e7c2",
   "./static/icon-192.png",
   "./static/icon-512.png",
@@ -20,17 +20,17 @@ const FILES = [
   "./static/notifications.css?v=8517d08228a2",
   "./static/notifications.js?v=a7ba25e28c11",
   "./static/planner.css?v=07a5f424e5e7",
-  "./static/planner.js?v=bcf5e3432055",
+  "./static/planner.js?v=061f9c931fe5",
   "./static/project-editor.css?v=8694d81a56dd",
   "./static/project-editor.js?v=72270bd26ba8",
   "./static/projects.css?v=0dc3cf74b730",
-  "./static/projects.js?v=ec90ba766d8e",
+  "./static/projects.js?v=df970f5c2326",
   "./static/pwa.css?v=14b5eebd0047",
   "./static/pwa.js?v=1523554883a3",
   "./static/roadmap.css?v=2b492361ca2a",
-  "./static/roadmap.js?v=5a18ade7d2d9",
-  "./static/worklist.css?v=6c5a549f4ace",
-  "./static/worklist.js?v=0d5f8918417a"
+  "./static/roadmap.js?v=a7e3a550345c",
+  "./static/worklist.css?v=b5ad69bfed6c",
+  "./static/worklist.js?v=2524fa9dc29e"
 ];
 const base = new URL(self.registration.scope);
 const prefix = 'coo-shell:' + base.pathname + ':';

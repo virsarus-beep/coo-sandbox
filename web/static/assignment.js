@@ -1,6 +1,6 @@
 export const API_BASE = 'https://zoctuhhxmobxzzgqgmtn.supabase.co/functions/v1/coo-tasks';
 const TOKEN = /^[a-f0-9]{64}$/;
-const STATUSES = {assigned: 'Назначено', in_progress: 'В работе', submitted: 'На проверке', done: 'Выполнено', archived: 'В архиве'};
+const STATUSES = {assigned: 'Новая', opened: 'Открыта', in_progress: 'В работе', submitted: 'На проверке', done: 'Выполнено', archived: 'В архиве'};
 
 export function extractToken(fragment) {
   const match = typeof fragment === 'string' && /^#token=([a-f0-9]{64})$/.exec(fragment);
@@ -94,6 +94,7 @@ export function taskMarkup(task, ui = {}) {
     return `<details class="section" data-section="${esc(section.id)}"${openSections.has(section.id) ? ' open' : ''}><summary><span class="section-index">${String(index + 1).padStart(2, '0')}</span><span class="section-title">${esc(section.title)}</span><span class="section-count">${done} / ${section.items.length}</span><span class="chevron" aria-hidden="true"></span></summary><div class="items">${section.items.map(item => `<label class="item${completed.has(item.id) ? ' checked' : ''}"><input type="checkbox" data-item="${esc(item.id)}"${completed.has(item.id) ? ' checked' : ''}${checklistDisabled}><span>${esc(item.text)}</span></label>`).join('')}</div></details>`;
   }).join('');
   const fresh = task.status === 'assigned', working = task.status === 'in_progress';
+  const displayStatus = fresh && task.first_opened_at ? 'opened' : task.status;
   const review = task.status === 'submitted', accepted = task.status === 'done';
   const proof = safeEvidence(task.evidence_url);
   const report = working ? `
@@ -129,7 +130,7 @@ export function taskMarkup(task, ui = {}) {
   const notice = ui.notice && ui.noticeKind !== 'success' ? `<div class="notice ${ui.noticeKind === 'error' ? 'error' : ''}" role="${ui.noticeKind === 'error' ? 'alert' : 'status'}">${esc(ui.notice)}${ui.needsRefresh ? '<br><button class="button button-secondary" data-action="refresh">Проверить сохранение</button>' : ''}</div>` : '';
   return `
     <section class="hero">
-      <div class="hero-top"><div class="assignee"><span class="avatar" aria-hidden="true">${esc(initials(task.assignee_display))}</span>${esc(task.assignee_display)}</div><span class="status ${esc(task.status)}">${STATUSES[task.status]}</span></div>
+      <div class="hero-top"><div class="assignee"><span class="avatar" aria-hidden="true">${esc(initials(task.assignee_display))}</span>${esc(task.assignee_display)}</div><span class="status ${esc(displayStatus)}">${STATUSES[displayStatus]}</span></div>
       <h1>${esc(task.title)}</h1>
       <div class="dates"><div><div class="field-label">Срок выполнения</div><div class="date-value">${esc(task.due_label || formatDate(task.due_date) || 'Срок согласуется')}</div></div><div><div class="field-label">Контроль</div><div class="date-value">${esc(formatDate(task.followup_date) || 'Не назначен')}</div></div></div>
     </section>
@@ -189,7 +190,17 @@ export function startAssignmentPage(documentObject = document, locationObject = 
       state.draftConflict = state.dirty;
       state.notice = refresh ? (state.dirty ? 'Данные проверены. Текст в форме ещё не сохранён. Проверьте его и нажмите «Сохранить комментарий».' : 'Актуальные данные загружены.') : '';
       state.noticeKind = refresh ? 'success' : '';
-      if (!state.opened) { state.opened = true; assignmentRequest(token, 'POST', {action: 'open', version: task.version}).catch(() => {}); }
+      if (!state.opened) {
+        state.opened = true;
+        // Opening is idempotent and must not slow the first render or replace newer work.
+        assignmentRequest(token, 'POST', {action: 'open', version: task.version}).then(opened=>{
+          if(extractToken(locationObject.hash)!==token || state.task?.id!==opened.id)return;
+          if(opened.first_opened_at&&!state.task.first_opened_at){
+            state.task={...state.task,first_opened_at:opened.first_opened_at};
+            if(!state.busy&&!state.dirty&&state.task.status==='assigned')render();
+          }
+        }).catch(()=>{state.opened=false;});
+      }
     } catch (error) {
       if (error.code === 'inaccessible') return inaccessible();
       if (state.task) { state.notice = 'Не удалось проверить сохранение. Проверьте соединение и повторите проверку.'; state.noticeKind = 'error'; state.needsRefresh = true; }

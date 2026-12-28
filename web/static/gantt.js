@@ -23,7 +23,7 @@
     check:'m4 12 5 5 11-11'
   };
   const icon=k=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
-  const labels={done:'Выполнена',submitted:'На проверке',in_progress:'В работе',assigned:'По плану',archived:'В архиве',risk:'Под угрозой',late:'Просрочена',waiting:'Ждёт предыдущую задачу'};
+  const labels={done:'Выполнена',submitted:'На проверке',in_progress:'В работе',assigned:'По плану',opened:'Открыта',archived:'В архиве',risk:'Под угрозой',late:'Просрочена',waiting:'Ждёт предыдущую задачу'};
   function model(p,options={}){
     const tasks=new Map((p.tasks||[]).map(t=>[t.id,t]));
     const today=number(options.today);
@@ -39,7 +39,8 @@
         const fixed=['done','archived','submitted'].includes(t.status);
         const control=fixed?null:number(t.followup_date);
         const late=flag.late||(today!=null&&due!=null&&due<today);
-        const tone=fixed?t.status:late?'late':flag.risk||due!=null&&due<start?'risk':flag.waiting?'waiting':t.status==='in_progress'?'in_progress':'assigned';
+        const opened=t.status==='assigned'&&t.assignee_display!=='Я'&&(t.display_status==='opened'||t.first_opened_at);
+        const tone=fixed?t.status:late?'late':flag.risk||due!=null&&due<start?'risk':flag.waiting?'waiting':t.status==='in_progress'?'in_progress':opened?'opened':'assigned';
         const prev=p.baseline?.tasks?.[t.id];
         const a=number(prev?.start),b=number(prev?.due);
         const baseline=a!=null&&b!=null&&b>=a&&(a!==start||b!==due)?[a,b]:null;
@@ -48,7 +49,7 @@
         const deadline=t.due_label||date(due),period=t.due_precision&&t.due_precision!=='day';
         const range=valid?(period?'Период: '+deadline:textDate(start,due)):due==null?'Срок не назначен':'Начало позже срока';
         const after=(item.depends||[]).map(id=>tasks.get(id)?.title).filter(Boolean);
-        const description=[t.title,t.assignee_display,range,control!=null?'Контроль '+date(control)+', '+(t.followup_time||'09:00')+' МСК':'',labels[tone],flag.reason,
+        const description=[t.title,t.assignee_display,range,control!=null?'Контроль '+date(control)+', '+(t.followup_time||'09:00')+' МСК':'',labels[tone],opened&&tone!=='opened'?'Ссылка открыта':'',flag.reason,
           after.length?'После выполнения: '+after.join(', '):'',baseline?'Исходный план: '+textDate(a,b):'',
           progress.total?'Пункты чек-листа: '+progress.completed+' из '+progress.total:''].filter(Boolean).join(' · ');
         rows.push({id:t.id,title:t.title,owner:t.assignee_display,start,due,control,valid,tone,percent,deadline,period,description,depends:item.depends||[],baseline});

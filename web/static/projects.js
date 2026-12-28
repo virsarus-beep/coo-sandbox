@@ -1,7 +1,7 @@
 (function(root){
  'use strict';
  const status={draft:'Черновик',active:'В работе',paused:'Пауза',done:'Завершён',archived:'В архиве'};
- const taskState={assigned:'Новая',in_progress:'В работе',submitted:'На проверке',done:'Принята',archived:'В архиве'};
+ const taskState={assigned:'Новая',opened:'Открыта',in_progress:'В работе',submitted:'На проверке',done:'Принята',archived:'В архиве'};
  const str=value=>String(value??'').replace(/[<>"'&]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const dt=v=>v?str(v.split('-').reverse().join('.')):'Без срока';
  const rub=v=>v==null?'Не указан':Number(v).toLocaleString('ru-RU')+' ₽';
@@ -140,7 +140,7 @@
          const names=item.depends.filter(id=>a.task.get(id)?.status!=='done').map(id=>a.task.get(id)?.title).filter(Boolean);
          const info=flag.reason||(flag.waiting?(names.length>1?'После задач «':'После задачи «')+names.join('», «')+'»':'');
          return `<div class="pj-task ${flag.late||flag.risk?'pj-warn':''}">
-          <button data-pj-task="${str(t.id)}"><span class="pj-stretch"><strong>${str(t.title)}</strong><small>${str(t.assignee_display)} · ${str(taskState[t.status])}${t.progress?.total?' · '+t.progress.completed+' / '+t.progress.total:''}</small>
+          <button data-pj-task="${str(t.id)}"><span class="pj-stretch"><strong>${str(t.title)}</strong><small>${str(t.assignee_display)} · ${str(taskState[t.status==='assigned'&&t.assignee_display!=='Я'&&(t.display_status==='opened'||t.first_opened_at)?'opened':t.status])}${t.progress?.total?' · '+t.progress.completed+' / '+t.progress.total:''}</small>
           ${info?`<small class="pj-dep">${icon('graph')}<span title="${str(info)}">${str(info)}</span></small>`:''}</span>${t.due_date?`<time>${str(t.due_label||dt(t.due_date))}</time>`:t.followup_date&&!ready(t)&&t.status!=='archived'?`<time><span>Контроль</span> ${dt(t.followup_date)}</time>`:!flag.reason?'<time>Без срока</time>':''}</button>
           <button class="ic" data-schedule="${str(t.id)}" aria-label="Изменить график · ${str(t.title)}" title="Начало и зависимости">${icon('edit')}</button></div>`;
        }).join('')}

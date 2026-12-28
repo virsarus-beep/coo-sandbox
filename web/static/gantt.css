@@ -58,6 +58,7 @@
 .pg .pg-edit:hover,.pg .pg-edit:focus-visible{background:var(--mint);color:var(--teal)}
 .pg .pg-track{position:relative;overflow:hidden;min-width:0}
 .pg-assigned{--pg-fill:#6696af;--pg-back:#cde2ec;--pg-ink:#174968}
+.pg-opened{--pg-fill:#317ba5;--pg-back:#d9ecf8;--pg-ink:#174968}
 .pg-in_progress{--pg-fill:#008a80;--pg-back:#b0e5db;--pg-ink:#083e3a}
 .pg-done{--pg-fill:#00786f;--pg-back:#00786f;--pg-ink:white}
 .pg-submitted{--pg-fill:#5f6db0;--pg-back:#d9def9;--pg-ink:#334580}
