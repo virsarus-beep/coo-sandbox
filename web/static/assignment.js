@@ -131,7 +131,7 @@ export function taskMarkup(task, ui = {}) {
     <section class="hero">
       <div class="hero-top"><div class="assignee"><span class="avatar" aria-hidden="true">${esc(initials(task.assignee_display))}</span>${esc(task.assignee_display)}</div><span class="status ${esc(task.status)}">${STATUSES[task.status]}</span></div>
       <h1>${esc(task.title)}</h1>
-      <div class="dates"><div><div class="field-label">Срок выполнения</div><div class="date-value">${esc(formatDate(task.due_date) || 'Срок согласуется')}</div></div><div><div class="field-label">Контроль</div><div class="date-value">${esc(formatDate(task.followup_date) || 'Не назначен')}</div></div></div>
+      <div class="dates"><div><div class="field-label">Срок выполнения</div><div class="date-value">${esc(task.due_label || formatDate(task.due_date) || 'Срок согласуется')}</div></div><div><div class="field-label">Контроль</div><div class="date-value">${esc(formatDate(task.followup_date) || 'Не назначен')}</div></div></div>
     </section>
     ${notice}
     <section class="summary-card">

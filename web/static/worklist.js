@@ -19,6 +19,21 @@
   const icon = key => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
   const esc = text => String(text ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const date = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '';
+  const dueLabel = t => t?.due_label || date(t?.due_date);
+  const precision = t => t?.due_precision || 'day';
+  const periodModes={day:'Дата',month:'Месяц',quarter:'Квартал',half:'Полугодие',year:'Год',none:'Без срока'};
+  const monthNames=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+  function periodEnd(mode,year,index){
+    const y=Number(year),i=Number(index),months={month:1,quarter:3,half:6,year:12};
+    const step=months[mode];
+    if(!step||!Number.isInteger(y)||y<1900||y>9900||!Number.isInteger(i)||i<1||i>12/step)return '';
+    return new Date(Date.UTC(y,i*step,0)).toISOString().slice(0,10);
+  }
+  function periodIndex(mode,d){
+    const month=Number(d?.slice(5,7))||1;
+    return mode==='quarter'?Math.ceil(month/3):mode==='half'?Math.ceil(month/6):mode==='year'?1:month;
+  }
+  const periodOptions = mode => mode==='month'?monthNames.map((x,i)=>[i+1,x]):mode==='quarter'?['I','II','III','IV'].map((x,i)=>[i+1,x+' квартал']):mode==='half'?[[1,'I полугодие'],[2,'II полугодие']]:[[1,'Год']];
   const controlTime = t => /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(t?.followup_time||'')?t.followup_time:'09:00';
   const controlDate = t => t.followup_date?date(t.followup_date)+', '+controlTime(t):'';
   const stamp = value => value ? new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
@@ -90,7 +105,7 @@
   function chip(t) { return `<span class="wl-chip wl-${esc(t.status)}">${esc(names[t.status]||'—')}</span>`; }
   function row(t,today) {
     const late=!closed(t)&&t.due_date&&t.due_date<today;
-    const due=t.due_date ? date(t.due_date) : '';
+    const due=dueLabel(t);
     const watch=!closed(t)?controlDate(t):'';
     const n=t.progress||{completed:0,total:0}, share=!personal(t)&&!inactive(t);
     const title = esc(t.title), id=esc(t.id);
@@ -233,7 +248,7 @@
     } finally {box.inert=false;box.removeAttribute('aria-busy');}
   }
   function shareMessage(t,url) {
-    const deadline=t.due_date?'Срок выполнения — '+date(t.due_date)+'.':t.followup_date?date(t.followup_date)+' согласуем дату завершения.':'Дату завершения согласуем отдельно.';
+    const deadline=t.due_date?'Срок выполнения: '+dueLabel(t)+'.':t.followup_date?date(t.followup_date)+' согласуем дату завершения.':'Дату завершения согласуем отдельно.';
     const instruction=t.status==='submitted'?'Результат на проверке.':(t.status==='assigned'?'Нажмите «Приступить». ':'')+'Отмечайте готовые пункты. В конце добавьте ссылку или комментарий и нажмите «Передать результат».';
     return `${t.assignee_display}, добрый день!\n\n${t.title}\n${deadline}\n\n${instruction}\n\n${url}`;
   }
@@ -253,7 +268,7 @@
       </details>`);
     box.querySelector('[data-back]').onclick=()=>details(ctx,t);
     const preview=box.querySelector('.wl-employee');
-    import('./assignment.js?v=2cfc6361b8a1').then(module=>{
+    import('./assignment.js?v=0a8f75c15f4c').then(module=>{
       if(!box.isConnected)return;
       const shadow=preview.attachShadow({mode:'open'});
       shadow.innerHTML=`<link rel="stylesheet" href="./static/assignment.css?v=8619714af899">
@@ -312,7 +327,7 @@
       ${(root.Projects?.linked(ctx.workspace||{},t.id)||[]).map(p=>`<a class="wl-back wl-plan-link" href="${root.Projects.join(p.id)}" data-pj-link>↗ Проект · ${esc(p.title)}</a>`).join('')}
       ${plan?`<button type="button" class="wl-back wl-plan-link" data-plan>↑ ${esc(plan.title)}</button>`:''}
       <div class="wl-dates">
-        <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
+        <div><small>Срок выполнения</small><strong>${esc(dueLabel(t)||'Согласуется')}</strong></div>
         <div><small>Контроль (МСК)</small><strong>${esc(controlDate(t)||'Не назначен')}</strong></div>
         ${!isClosed?`<button class="btn" data-dates>Срок и контроль</button>`:''}
       </div>
@@ -444,6 +459,9 @@
   function edit(ctx,t,planId,datesOnly=false,item) {
     const tracked=!!(t&&root.Projects?.linked(ctx.workspace,t.id)?.length);
     const customTime=ctx.workspace.followup_time_enabled===true||!!(t&&Object.hasOwn(t,'followup_time'));
+    const periods=ctx.workspace.due_precision_enabled===true||!!(t&&Object.hasOwn(t,'due_precision'));
+    const mode=t?.due_date?precision(t):t?'none':'day';
+    const base=t?.due_date||ctx.today;
     const draft=fromPlan(item);
     const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
     const sections=t?.sections||draft.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
@@ -458,7 +476,14 @@
         </div>
         <p data-transfer class="wl-note" hidden>После смены исполнителя прежняя ссылка перестанет работать. Передайте новую ссылку назначенному сотруднику.</p>
         <label class="wl-f">Ожидаемый результат<textarea rows="3" maxlength="4000" required name="purpose" placeholder="Что передать на проверку и как вы это оцените">${esc(t?.purpose??draft.purpose)}</textarea></label>`:`<strong>${esc(t.title)}</strong><p class="wl-note">${esc(t.assignee_display)}</p>`}
-      <label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>
+      ${periods?`<div class="wl-deadline">
+        <label class="wl-f">Срок выполнения<select name="due_precision">${options(Object.entries(periodModes),mode)}</select></label>
+        <label class="wl-f" data-exact ${mode==='day'?'':'hidden'}>Дата<input type="date" name="due_date" value="${esc(t?.due_date)}" aria-label="Дата выполнения"></label>
+        <div class="wl-period-values" data-period ${['day','none'].includes(mode)?'hidden':''}>
+          <label class="wl-f" data-index ${mode==='year'?'hidden':''}>Период<select name="period_index">${options(periodOptions(mode),periodIndex(mode,base))}</select></label>
+          <label class="wl-f">Год<input type="number" inputmode="numeric" name="period_year" min="1900" max="9900" step="1" value="${esc(base.slice(0,4))}"></label>
+        </div></div>`:`<label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>`}
+
       <div class="wl-pair wl-control-pair">
         <label class="wl-f">Дата контроля<input type="date" name="followup_date" value="${esc(t?.followup_date)}"></label>
         <label class="wl-f" data-control-time ${customTime&&t?.followup_date?'':'hidden'}>Время (МСК)<input type="time" name="followup_time" step="60" value="${controlTime(t)}"></label>
@@ -488,19 +513,43 @@
       (future?'Напоминание '+date(f.followup_date.value)+', '+f.followup_time.value+' МСК. ':'Напоминания на прошедшее время не отправляются. ')+(!f.due_date.value?'Срок выполнения не назначен.'+(tracked?' В Ганте будет только отметка контроля.':''):'')
       : f.due_date.value?(tracked?'Срок выполнения будет виден в графике проекта.':'Срок выполнения назначен.'):'Если срок пока неизвестен, укажите дату контроля.';
       if(useControl)useControl.hidden=!!f.due_date.value||!f.followup_date.value;};
-    explain();
+    const selectedPrecision=()=>periods&&f.due_precision.value!=='none'?f.due_precision.value:'day';
+    const syncPeriod=()=>{
+      if(!periods)return;
+      const type=f.due_precision.value,p=['month','quarter','half','year'].includes(type);
+      box.querySelector('[data-exact]').hidden=type!=='day';
+      box.querySelector('[data-period]').hidden=!p;
+      box.querySelector('[data-index]').hidden=type==='year';
+      f.period_year.disabled=!p;f.period_year.required=p;f.period_index.disabled=!p||type==='year';
+      if(type==='none')f.due_date.value='';
+      else if(p)f.due_date.value=periodEnd(type,f.period_year.value,type==='year'?1:f.period_index.value);
+    };
     f.due_date.onchange=()=>{
       if(tracked){
-        const changed=f.due_date.value!==(t.due_date||'');
+        const changed=f.due_date.value!==(t.due_date||'')||selectedPrecision()!==precision(t);
         box.querySelector('[data-reason]').hidden=!changed;
         f.initiator.required=f.reason.required=changed;
       }
       explain();
     };
+    if(periods){
+      f.due_precision.onchange=()=>{
+        const type=f.due_precision.value;
+        const previous=f.due_date.value||ctx.today;
+        f.period_index.innerHTML=options(periodOptions(type),periodIndex(type,previous));
+        f.period_year.value=previous.slice(0,4);
+        if(type==='day'&&!f.due_date.value)f.due_date.value='';
+        syncPeriod();f.due_date.onchange();
+      };
+      f.period_index.onchange=f.period_year.oninput=()=>{syncPeriod();f.due_date.onchange();};
+      syncPeriod();
+    }
+    explain();
     f.followup_date.onchange=explain;
     f.followup_time.oninput=explain;
     if(useControl)useControl.onclick=()=>{
       if(!f.followup_date.value)return;
+      if(periods){f.due_precision.value='day';syncPeriod();}
       f.due_date.value=f.followup_date.value;
       f.followup_date.value='';
       f.due_date.onchange();
@@ -525,13 +574,15 @@
     form.onsubmit=e=>{
       e.preventDefault();
       try{
+        if(periods&&!['day','none'].includes(f.due_precision.value)&&!f.due_date.value)throw Error('Выберите корректный период выполнения.');
         const payload={...(t?{id:t.id,version:t.version}:{}),
           title:datesOnly?t.title:f.title.value.trim(),purpose:datesOnly?t.purpose:f.purpose.value.trim(),
           assignee_display:datesOnly?t.assignee_display:f.assignee_display.value,
           plan_id:datesOnly?t.plan_id||null:f.plan_id.value||null,due_date:f.due_date.value||null,followup_date:f.followup_date.value||null,
+          ...(periods?{due_precision:selectedPrecision()}:{}),
           ...(customTime?{followup_time:f.followup_date.value?f.followup_time.value:controlTime(t)}:{}),
           sections:datesOnly?t.sections:compileSections(form,t,completed)};
-        if(tracked&&payload.due_date!==(t.due_date||null)){
+        if(tracked&&(payload.due_date!==(t.due_date||null)||selectedPrecision()!==precision(t))){
           payload.initiator=f.initiator.value.trim();payload.reason=f.reason.value.trim();
           if(!payload.initiator||!payload.reason)throw Error('Укажите инициатора и основание изменения срока.');
         }
@@ -561,5 +612,5 @@
     }
   }
   root.Worklist={render,open,filter,clearCache,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
-  if(typeof module!=='undefined'&&module.exports)module.exports={categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
+  if(typeof module!=='undefined'&&module.exports)module.exports={periodEnd,periodIndex,dueLabel,categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
 })(globalThis);

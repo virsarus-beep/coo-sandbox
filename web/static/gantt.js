@@ -45,12 +45,13 @@
         const baseline=a!=null&&b!=null&&b>=a&&(a!==start||b!==due)?[a,b]:null;
         const progress=t.progress||{};
         const percent=progress.total>0?Math.min(100,Math.max(0,Math.round(progress.completed*100/progress.total)))||0:0;
-        const range=valid?textDate(start,due):due==null?'Срок не назначен':'Начало позже срока';
+        const deadline=t.due_label||date(due),period=t.due_precision&&t.due_precision!=='day';
+        const range=valid?(period?'Период: '+deadline:textDate(start,due)):due==null?'Срок не назначен':'Начало позже срока';
         const after=(item.depends||[]).map(id=>tasks.get(id)?.title).filter(Boolean);
         const description=[t.title,t.assignee_display,range,control!=null?'Контроль '+date(control)+', '+(t.followup_time||'09:00')+' МСК':'',labels[tone],flag.reason,
           after.length?'После выполнения: '+after.join(', '):'',baseline?'Исходный план: '+textDate(a,b):'',
           progress.total?'Пункты чек-листа: '+progress.completed+' из '+progress.total:''].filter(Boolean).join(' · ');
-        rows.push({id:t.id,title:t.title,owner:t.assignee_display,start,due,control,valid,tone,percent,description,depends:item.depends||[],baseline});
+        rows.push({id:t.id,title:t.title,owner:t.assignee_display,start,due,control,valid,tone,percent,deadline,period,description,depends:item.depends||[],baseline});
         if(valid)dates.push(start,due);
         if(control!=null)dates.push(control);
         if(baseline)dates.push(...baseline);
@@ -157,13 +158,13 @@
     const missing=r.control!=null&&r.due==null?'Срок не назначен':r.due==null?'Нет срока':'Проверить даты';
     const bar=r.valid?`<i class="pg-bar" style="${span(r.x1,r.x2-r.x1)}">
       ${r.tone==='in_progress'?`<i style="width:${r.percent}%"></i>`:''}
-      ${r.tone==='done'&&r.x2-r.x1>=17?icon('check'):wide?`<b>${date(r.start).slice(0,5)}–${date(r.due).slice(0,5)}</b>`:''}</i>`:
+      ${r.tone==='done'&&r.x2-r.x1>=17?icon('check'):wide?`<b>${r.period?esc(r.deadline):date(r.start).slice(0,5)+'–'+date(r.due).slice(0,5)}</b>`:''}</i>`:
       `<strong class="pg-missing">${missing}</strong>`;
     return `<div class="pg-row pg-task pg-${r.tone}" data-row="${id}">
       <div class="pg-side">
         <button type="button" data-open="${id}" title="${hint}" aria-label="${hint}" class="pg-name">
           <strong>${esc(r.title)}</strong>
-          <small><span>${esc(r.owner)}</span>${r.due!=null?`<time>${date(r.due)}</time>`:r.control!=null?`<time class="pg-watch-date" title="Контроль ${date(r.control)}">${date(r.control)}</time>`:'<time>Нет срока</time>'}</small>
+          <small><span>${esc(r.owner)}</span>${r.due!=null?`<time>${esc(r.deadline)}</time>`:r.control!=null?`<time class="pg-watch-date" title="Контроль ${date(r.control)}">${date(r.control)}</time>`:'<time>Нет срока</time>'}</small>
         </button>
         ${canEdit?`<button type="button" class="pg-edit" data-edit="${id}" title="Изменить этап и зависимости" aria-label="Изменить график задачи «${esc(r.title)}»">${icon('edit')}</button>`:''}
       </div>

@@ -188,3 +188,15 @@
  .wl .wl-tabs .view-picker{padding-inline:6px}
  .wl-filters fieldset>div{grid-template-columns:minmax(0,1fr)}
 }
+
+/* A compact two-column deadline row; only the relevant controls are visible. */
+.wl-box .wl-deadline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px;align-items:end;margin-bottom:8px}
+.wl-box .wl-period-values{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(64px,1fr);gap:6px;min-width:0}
+.wl-box .wl-deadline [hidden]{display:none!important}
+.wl-box .wl-deadline .wl-f{min-width:0;margin:0}
+.wl-box .wl-deadline :is(input,select){min-width:0;width:100%}
+@media(max-width:620px){
+ .wl-box .wl-deadline:has([data-period]:not([hidden])){grid-template-columns:1fr}
+ .wl-box .wl-period-values{grid-template-columns:minmax(0,1fr) minmax(82px,.46fr)}
+ .wl-box .wl-period-values:has([data-index][hidden]){grid-template-columns:1fr}
+}

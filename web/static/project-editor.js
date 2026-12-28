@@ -127,7 +127,7 @@
       }
     }
     const taskTitle=i=>tasks.get(i.task_id)?.title||'Задача недоступна';
-    const dueLabel=t=>t?.due_date?date(t.due_date):'Без срока';
+    const dueLabel=t=>t?.due_date?(t.due_label||date(t.due_date)):'Без срока';
     function drawStages(){
       stages.innerHTML=doc.stages.map((s,idx)=>`
         <details class="pe-stage" data-index="${idx}" ${expanded.has(s.id)?'open':''}>

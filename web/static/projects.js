@@ -9,7 +9,7 @@
  const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.8" d="${paths[k]}"/></svg>`;
  const join=(id,view='')=>'#projects/'+encodeURIComponent(id)+(view?'/'+view:'');
  const visible=p=>p.status!=='archived'&&p.status!=='done';
- const nextDate=t=>t?.due_date?dt(t.due_date):t?.followup_date?'Контроль '+dt(t.followup_date):'Без срока';
+ const nextDate=t=>t?.due_date?(t.due_label||dt(t.due_date)):t?.followup_date?'Контроль '+dt(t.followup_date):'Без срока';
  const ready=t=>['submitted','done'].includes(t?.status);
  const delay=(a,b)=>a&&b?Math.round((Date.parse(a)-Date.parse(b))/86400000):0;
  const diff=(a,b)=>{const n=delay(a,b);return n?(n>0?'+':'')+n+' дн.':'Без переноса'};
@@ -43,7 +43,7 @@
          }
        }
      }
-     if(late)reason='Срок прошёл '+dt(t.due_date);
+     if(late)reason='Срок прошёл '+(t.due_label||dt(t.due_date));
      if(ready(t))waiting=false;
      const r={late,risk:!!reason&&!late,reason,waiting,invalid,slip};
      busy.delete(id);risks.set(id,r);return r;
@@ -141,7 +141,7 @@
          const info=flag.reason||(flag.waiting?(names.length>1?'После задач «':'После задачи «')+names.join('», «')+'»':'');
          return `<div class="pj-task ${flag.late||flag.risk?'pj-warn':''}">
           <button data-pj-task="${str(t.id)}"><span class="pj-stretch"><strong>${str(t.title)}</strong><small>${str(t.assignee_display)} · ${str(taskState[t.status])}${t.progress?.total?' · '+t.progress.completed+' / '+t.progress.total:''}</small>
-          ${info?`<small class="pj-dep">${icon('graph')}<span title="${str(info)}">${str(info)}</span></small>`:''}</span>${t.due_date?`<time>${dt(t.due_date)}</time>`:t.followup_date&&!ready(t)&&t.status!=='archived'?`<time><span>Контроль</span> ${dt(t.followup_date)}</time>`:!flag.reason?'<time>Без срока</time>':''}</button>
+          ${info?`<small class="pj-dep">${icon('graph')}<span title="${str(info)}">${str(info)}</span></small>`:''}</span>${t.due_date?`<time>${str(t.due_label||dt(t.due_date))}</time>`:t.followup_date&&!ready(t)&&t.status!=='archived'?`<time><span>Контроль</span> ${dt(t.followup_date)}</time>`:!flag.reason?'<time>Без срока</time>':''}</button>
           <button class="ic" data-schedule="${str(t.id)}" aria-label="Изменить график · ${str(t.title)}" title="Начало и зависимости">${icon('edit')}</button></div>`;
        }).join('')}
      </details>`;
@@ -216,7 +216,7 @@
        const late=b.dataset.alerts==='late';
        const box=ctx.modal(late?'Просроченные задачи':'Задачи под угрозой',`<div class="pj-log">${a.flagged.filter(i=>a.risks.get(i.task_id).late===late).map(i=>{
          const t=a.task.get(i.task_id),r=a.risks.get(i.task_id);
-         return `<button type="button" data-flag="${str(i.task_id)}"><strong>${str(t?.title||'Связь с задачей')}</strong><small>${str(t?.assignee_display)} · ${dt(t?.due_date)}</small><p>${str(r.reason)}</p></button>`;
+         return `<button type="button" data-flag="${str(i.task_id)}"><strong>${str(t?.title||'Связь с задачей')}</strong><small>${str(t?.assignee_display)} · ${str(t?.due_label||dt(t?.due_date))}</small><p>${str(r.reason)}</p></button>`;
        }).join('')}</div>`);
        box.onclick=e=>{const target=e.target.closest('button');if(target)ctx.openTask(target.dataset.flag)};
      }

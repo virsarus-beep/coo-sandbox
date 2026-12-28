@@ -386,7 +386,7 @@
         <summary><span>${done} / ${items.length}</span>${e(label)}</summary>
         ${items.map(t=>`<button type="button" class="rm-week-task" data-task="${e(t.id)}">
           <span><strong>${e(t.title)}</strong><small>${e(t.assignee_display)} · ${e(names[t.status]||'—')}</small></span>
-          <span>${t.due_date?'':t.followup_date?'<small>Контроль</small>':''}${day(t)?e(date(day(t))):'Без срока'}</span>
+          <span>${t.due_date?'':t.followup_date?'<small>Контроль</small>':''}${day(t)?e(t.due_label||date(day(t))):'Без срока'}</span>
         </button>`).join('')}</details>`;
     });
     return `<div class="rm-weeks-head"><strong>Задачи по неделям</strong><span>Выполнено</span></div>${sections.join('')}`;

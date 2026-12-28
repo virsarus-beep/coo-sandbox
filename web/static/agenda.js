@@ -72,7 +72,7 @@
       if(!id||!validDay(date)||seen.has(key)) return;
       seen.add(key);
       const clock=kind==='control'?(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(item.time||'')?item.time:'09:00'):'';
-      rows.push({id,date,through:date,time:clock,title:item.title,person:item.assignee_display,kind});
+      rows.push({id,date,through:date,time:clock,title:item.title,person:item.assignee_display,kind,period:kind==='deadline'&&item.due_precision&&item.due_precision!=='day'?item.due_label:null});
     }
     for(const f of workspace.followups||[]) {
       if(!['cancelled','done','accepted','closed'].includes(f.status)) addTask(f,f.kind==='deadline'?'deadline':'control',f.date);
@@ -130,8 +130,8 @@
   }
   function record(ctx,row,upcoming) {
     const e=ctx.esc,{ev,id,kind,date}=row;
-    const time=ev?(date===dayOf(ev.ends_at)?row.time+'–'+hm(ev.ends_at):span(ev.starts_at,ev.ends_at)):kind==='control'?row.time+' · '+KIND[kind]:KIND[kind];
-    const detail=ev?[ev.status==='tentative'?'Предварительно':'',ev.location].filter(Boolean).join(' · '):row.person;
+    const time=ev?(date===dayOf(ev.ends_at)?row.time+'–'+hm(ev.ends_at):span(ev.starts_at,ev.ends_at)):kind==='control'?row.time+' · '+KIND[kind]:row.period?'Конец периода':KIND[kind];
+    const detail=ev?[ev.status==='tentative'?'Предварительно':'',ev.location].filter(Boolean).join(' · '):[row.person,row.period].filter(Boolean).join(' · ');
     return `<div class="ag-entry ag-${kind}">
       <button type="button" class="ag-line" data-ag="${ev?'event':'task'}" data-value="${e(id)}" ${ev?'draggable="true"':''}>
         <span class="ag-when">${upcoming?`<time>${ru(date)}</time>`:''}<span>${time}</span></span>

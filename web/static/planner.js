@@ -205,7 +205,7 @@ function overview(w){
  const stats=[['active','Активные'],['today','Сегодня'],['overdue','Просрочено'],['submitted','Проверить']];
  const events=w.events.filter(e=>new Date(e.ends_at)>now).map(e=>({id:e.id,kind:'event',title:e.title,day:iso(e.starts_at),clock:time(e.starts_at),meta:time(e.starts_at)+'–'+time(e.ends_at)+' МСК'+(e.status==='tentative'?' · Предварительно':'')}));
  const deadlines=new Set(w.followups.filter(f=>f.kind==='deadline').map(f=>f.assignment_id));
- const followText=f=>f.kind==='deadline'?'Срок выполнения':deadlines.has(f.assignment_id)||f.assignee_display==='Я'?'Контроль':'Согласовать срок';
+ const followText=f=>f.kind==='deadline'?(f.due_precision&&f.due_precision!=='day'?'Период: '+f.due_label:'Срок выполнения'):deadlines.has(f.assignment_id)||f.assignee_display==='Я'?'Контроль':'Согласовать срок';
  const follows=w.followups.map(f=>({day:f.date,kind:f.kind,title:f.title,id:f.assignment_id,clock:f.kind==='control'?f.time||'09:00':'',meta:f.assignee_display+' · '+followText(f)+(f.kind==='control'?' · '+(f.time||'09:00')+' МСК':'')}));
  const timeline=[...events,...follows].sort((a,b)=>a.day.localeCompare(b.day)||(a.clock||'').localeCompare(b.clock||''));
  const rows=timeline.filter(x=>x.day>=ctx.today).slice(0,5);
