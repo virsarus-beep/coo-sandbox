@@ -1,36 +1,36 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = '9fcdce152641621c';
+const RELEASE = 'd9d34e759e9ce33a';
 const FILES = [
   "./manifest.webmanifest",
   "./static/agenda.css?v=30ad0ad867a2",
-  "./static/agenda.js?v=303b71af3c00",
+  "./static/agenda.js?v=d4f3ced6d314",
   "./static/apple-touch-icon.png?v=2c3b3108d0d4",
   "./static/favicon.svg",
   "./static/favicon.svg?v=7aab92600f2a",
   "./static/fonts/IBMPlexSans_400Regular.ttf",
   "./static/fonts/IBMPlexSans_700Bold.ttf",
   "./static/fonts/Manrope_700Bold.ttf",
-  "./static/gantt.css?v=9a16ae33fbda",
-  "./static/gantt.js?v=dfaa63cf94fb",
+  "./static/gantt.css?v=1aa18c8bcca9",
+  "./static/gantt.js?v=aadda873b992",
   "./static/generic-metrics.js?v=ffb36ed8e7c2",
   "./static/icon-192.png",
   "./static/icon-512.png",
   "./static/icon-maskable-512.png",
   "./static/notifications.css?v=7e4b1902c310",
-  "./static/notifications.js?v=0fc4fe190d1d",
+  "./static/notifications.js?v=0f4ce6ed7a4f",
   "./static/planner.css?v=f5edd3740e09",
-  "./static/planner.js?v=f67db60a2517",
+  "./static/planner.js?v=95a9b2eb6947",
   "./static/project-editor.css?v=8694d81a56dd",
   "./static/project-editor.js?v=2d27175f9f70",
   "./static/projects.css?v=0dc3cf74b730",
-  "./static/projects.js?v=83b24d330b0c",
+  "./static/projects.js?v=e540f8998cdb",
   "./static/pwa.css?v=14b5eebd0047",
   "./static/pwa.js?v=1523554883a3",
   "./static/roadmap.css?v=2b492361ca2a",
   "./static/roadmap.js?v=447ea1d6f941",
-  "./static/worklist.css?v=102bb62ad967",
-  "./static/worklist.js?v=805c5b084e58"
+  "./static/worklist.css?v=6866f52f2963",
+  "./static/worklist.js?v=50c9524d4fc7"
 ];
 const base = new URL(self.registration.scope);
 const prefix = 'coo-shell:' + base.pathname + ':';

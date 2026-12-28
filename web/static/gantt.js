@@ -10,7 +10,7 @@
     const n=Date.parse(v+'T00:00:00Z')/DAY;
     return Number.isFinite(n)&&iso(n)===v?n:null;
   };
-  const date=n=>n==null?'—':iso(n).split('-').reverse().join('.');
+  const date=n=>n==null?'Нет срока':iso(n).split('-').reverse().join('.');
   const weekday=n=>(n%7+10)%7;
   const day=n=>Number(iso(n).slice(-2));
   const month=n=>months[Number(iso(n).slice(5,7))-1];
@@ -37,6 +37,7 @@
         const due=number(t.due_date),start=number(item.start)??due;
         const valid=start!=null&&due!=null&&start<=due;
         const fixed=['done','archived','submitted'].includes(t.status);
+        const control=fixed?null:number(t.followup_date);
         const late=flag.late||(today!=null&&due!=null&&due<today);
         const tone=fixed?t.status:late?'late':flag.risk||due!=null&&due<start?'risk':flag.waiting?'waiting':t.status==='in_progress'?'in_progress':'assigned';
         const prev=p.baseline?.tasks?.[t.id];
@@ -46,11 +47,12 @@
         const percent=progress.total>0?Math.min(100,Math.max(0,Math.round(progress.completed*100/progress.total)))||0:0;
         const range=valid?textDate(start,due):due==null?'Срок не назначен':'Начало позже срока';
         const after=(item.depends||[]).map(id=>tasks.get(id)?.title).filter(Boolean);
-        const description=[t.title,t.assignee_display,range,labels[tone],flag.reason,
-          after.length?'После выполнения — '+after.join(', '):'',baseline?'Исходный план — '+textDate(a,b):'',
-          progress.total?'Пункты чек-листа — '+progress.completed+' из '+progress.total:''].filter(Boolean).join(' · ');
-        rows.push({id:t.id,title:t.title,owner:t.assignee_display,start,due,valid,tone,percent,description,depends:item.depends||[],baseline});
+        const description=[t.title,t.assignee_display,range,control!=null?'Контроль '+date(control)+', '+(t.followup_time||'09:00')+' МСК':'',labels[tone],flag.reason,
+          after.length?'После выполнения: '+after.join(', '):'',baseline?'Исходный план: '+textDate(a,b):'',
+          progress.total?'Пункты чек-листа: '+progress.completed+' из '+progress.total:''].filter(Boolean).join(' · ');
+        rows.push({id:t.id,title:t.title,owner:t.assignee_display,start,due,control,valid,tone,percent,description,depends:item.depends||[],baseline});
         if(valid)dates.push(start,due);
+        if(control!=null)dates.push(control);
         if(baseline)dates.push(...baseline);
       }
       const scheduled=rows.filter(r=>r.valid);
@@ -151,19 +153,21 @@
     const id=esc(r.id),hint=esc(r.description);
     const baseline=r.baseline?`<i class="pg-baseline" style="${span((r.baseline[0]-m.first)*d.unit+1,(r.baseline[1]-r.baseline[0]+1)*d.unit-2)}"></i>`:'';
     const wide=r.x2-r.x1>84;
+    const watch=r.control==null?'':`<i class="pg-control ${r.valid?'pg-control-with-bar':''}" style="left:${round((r.control-m.first+.5)*d.unit)}px" title="Контроль ${date(r.control)}" aria-hidden="true"></i>`;
+    const missing=r.control!=null&&r.due==null?'Срок не назначен':r.due==null?'Нет срока':'Проверить даты';
     const bar=r.valid?`<i class="pg-bar" style="${span(r.x1,r.x2-r.x1)}">
       ${r.tone==='in_progress'?`<i style="width:${r.percent}%"></i>`:''}
       ${r.tone==='done'&&r.x2-r.x1>=17?icon('check'):wide?`<b>${date(r.start).slice(0,5)}–${date(r.due).slice(0,5)}</b>`:''}</i>`:
-      `<strong class="pg-missing">${r.due==null?'Нет срока':'Проверить даты'}</strong>`;
+      `<strong class="pg-missing">${missing}</strong>`;
     return `<div class="pg-row pg-task pg-${r.tone}" data-row="${id}">
       <div class="pg-side">
         <button type="button" data-open="${id}" title="${hint}" aria-label="${hint}" class="pg-name">
           <strong>${esc(r.title)}</strong>
-          <small><span>${esc(r.owner)}</span><time>${date(r.due)}</time></small>
+          <small><span>${esc(r.owner)}</span>${r.due!=null?`<time>${date(r.due)}</time>`:r.control!=null?`<time class="pg-watch-date" title="Контроль ${date(r.control)}">${date(r.control)}</time>`:'<time>Нет срока</time>'}</small>
         </button>
         ${canEdit?`<button type="button" class="pg-edit" data-edit="${id}" title="Изменить этап и зависимости" aria-label="Изменить график задачи «${esc(r.title)}»">${icon('edit')}</button>`:''}
       </div>
-      <button type="button" class="pg-track" data-open="${id}" title="${hint}" aria-label="${hint}" tabindex="-1">${baseline}${bar}</button>
+      <button type="button" class="pg-track" data-open="${id}" title="${hint}" aria-label="${hint}" tabindex="-1">${baseline}${bar}${watch}</button>
     </div>`;
   }
   function markup(m,d,collapsed=new Set(),showLinks=true,canEdit=true){
@@ -173,7 +177,7 @@
       ${g.links.map(link=>`<path data-from="${esc(link.from)}" data-to="${esc(link.to)}" class="${link.warning?'pg-danger':''}" d="${link.path}"/>`).join('')}</svg>`:'';
     const today=m.today===null?'':`<i class="pg-now" aria-hidden="true" style="left:calc(var(--pg-left) + ${round((m.today-m.first+.5)*d.unit)}px)"></i>`;
     return `<div class="pg-sheet" style="--pg-left:${d.left}px;--pg-stage:${stageHeight}px;--pg-task:${taskHeight}px;width:${d.width}px">
-      <div class="pg-row pg-head"><div class="pg-side"><b>Задача и срок</b><small>${textDate(m.first,m.last)}</small></div>${ticksHtml.axis}</div>
+      <div class="pg-row pg-head"><div class="pg-side"><b>Задача и дата</b><small>${textDate(m.first,m.last)}</small></div>${ticksHtml.axis}</div>
       <div class="pg-canvas">${ticksHtml.grid}${today}${edges}${g.rows.map(r=>rowHtml(r,m,d,collapsed,canEdit)).join('')}</div>
     </div>`;
   }
@@ -196,7 +200,7 @@
         ${rows.some(t=>t.depends.length)?`<button type="button" data-links aria-pressed="true" class="pg-toggle" title="Показать зависимости">${icon('link')}Связи</button>`:''}
       </div>
       <div class="pg-scroll" tabindex="0" role="region" aria-label="Сроки и зависимости с ${date(m.first)} по ${date(m.last)}"></div>
-      <div class="pg-key">${key}${rows.some(r=>r.baseline)?'<span class="pg-base-key"><i></i>Исходный план</span>':''}${m.today!=null?`<span class="pg-today-key"><i></i>${date(m.today)}</span>`:''}</div>
+      <div class="pg-key">${key}${rows.some(r=>r.control!=null)?'<span class="pg-control-key"><i></i>Контроль</span>':''}${rows.some(r=>r.baseline)?'<span class="pg-base-key"><i></i>Исходный план</span>':''}${m.today!=null?`<span class="pg-today-key"><i></i>${date(m.today)}</span>`:''}</div>
     </section>`;
     const host=el.querySelector('.pg'),panel=host.querySelector('.pg-scroll'),picker=host.querySelector('[data-scale-picker]');
     const draw=()=>{

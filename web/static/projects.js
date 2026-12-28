@@ -9,6 +9,7 @@
  const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.8" d="${paths[k]}"/></svg>`;
  const join=(id,view='')=>'#projects/'+encodeURIComponent(id)+(view?'/'+view:'');
  const visible=p=>p.status!=='archived'&&p.status!=='done';
+ const nextDate=t=>t?.due_date?dt(t.due_date):t?.followup_date?'Контроль '+dt(t.followup_date):'Без срока';
  const ready=t=>['submitted','done'].includes(t?.status);
  const delay=(a,b)=>a&&b?Math.round((Date.parse(a)-Date.parse(b))/86400000):0;
  const diff=(a,b)=>{const n=delay(a,b);return n?(n>0?'+':'')+n+' дн.':'Без переноса'};
@@ -26,7 +27,7 @@
      let slip=late?delay(today,t.due_date):0;
      let reason='',waiting=deps.length>0,invalid=false;
      if(!ready(t)){
-       if(!t.due_date)reason='Не определён срок';
+       if(!t.due_date)reason=t.followup_date?'Нужно назначить срок':'Не определён срок';
        else if(t.due_date<item.start)reason='Начало позже срока';
        else if(t.due_date>p.due)reason='Срок выходит за пределы проекта';
        else if(item.start<p.start)reason='Начало раньше проекта';
@@ -60,7 +61,7 @@
  const openEdit=(ctx,p,taskId)=>root.ProjectEditor.open(ctx,p,{taskId,afterSave:id=>{if(!p||id!==p.id)location.hash=join(id);}});
  function summary(p,today){
    const a=analyse(p,today);
-   const note=a.flagged.length?'Требуют внимания · '+a.flagged.length:a.next?dt(a.next.due_date)+' · '+str(a.next.assignee_display):str(status[p.status]);
+   const note=a.flagged.length?'Требуют внимания · '+a.flagged.length:a.next?nextDate(a.next)+' · '+str(a.next.assignee_display):str(status[p.status]);
    return `<a class="line-main pj-overview" href="${join(p.id)}"><span class="copy"><strong>${str(p.title)}</strong><small>${note}</small></span>${activity(a)}${icon('arrow')}</a>`;
  }
  const labels={current:'Текущие',attention:'Под угрозой',done:'Завершённые',archived:'Архив'};
@@ -105,7 +106,7 @@
      const rows=found.filter(([p,a])=>match(scope,p,a));
      el.innerHTML=rows.slice(0,size).map(([p,a])=>`<div class="pj-summary">
       <a class="pj-go" href="${join(p.id)}"><span class="pj-stretch"><strong>${str(p.title)}</strong><small>${str(p.owner)} · ${dt(p.start)} – ${dt(p.due)}</small></span>
-      ${badge(p)}${activity(a)}<span class="pj-next">${a.flagged.length?`<b class="pj-bad">Требуют внимания · ${a.flagged.length}</b>`:a.next?`${dt(a.next.due_date)} · ${str(a.next.assignee_display)}`:'Нет открытых задач'}${a.next?`<small>${str(a.next.title)}</small>`:''}</span></a>
+      ${badge(p)}${activity(a)}<span class="pj-next">${a.flagged.length?`<b class="pj-bad">Требуют внимания · ${a.flagged.length}</b>`:a.next?`${nextDate(a.next)} · ${str(a.next.assignee_display)}`:'Нет открытых задач'}${a.next?`<small>${str(a.next.title)}</small>`:''}</span></a>
       <a class="pj-link" href="${join(p.id,'gantt')}" title="Диаграмма Ганта" aria-label="Диаграмма Ганта · ${str(p.title)}">${icon('gantt')}<span>Гант</span></a></div>`).join('')+
       (rows.length>size?'<button class="pj-more" data-more>Показать ещё</button>':rows.length?'':`<p class="hint">${all.length?'Нет проектов по выбранным условиям.':'Создайте проект и добавьте в него задачи из плановика.'}</p>`);
    }
@@ -140,7 +141,7 @@
          const info=flag.reason||(flag.waiting?(names.length>1?'После задач «':'После задачи «')+names.join('», «')+'»':'');
          return `<div class="pj-task ${flag.late||flag.risk?'pj-warn':''}">
           <button data-pj-task="${str(t.id)}"><span class="pj-stretch"><strong>${str(t.title)}</strong><small>${str(t.assignee_display)} · ${str(taskState[t.status])}${t.progress?.total?' · '+t.progress.completed+' / '+t.progress.total:''}</small>
-          ${info?`<small class="pj-dep">${icon('graph')}<span title="${str(info)}">${str(info)}</span></small>`:''}</span>${t.due_date||!flag.reason?`<time>${dt(t.due_date)}</time>`:''}</button>
+          ${info?`<small class="pj-dep">${icon('graph')}<span title="${str(info)}">${str(info)}</span></small>`:''}</span>${t.due_date?`<time>${dt(t.due_date)}</time>`:t.followup_date&&!ready(t)&&t.status!=='archived'?`<time><span>Контроль</span> ${dt(t.followup_date)}</time>`:!flag.reason?'<time>Без срока</time>':''}</button>
           <button class="ic" data-schedule="${str(t.id)}" aria-label="Изменить график · ${str(t.title)}" title="Начало и зависимости">${icon('edit')}</button></div>`;
        }).join('')}
      </details>`;
@@ -187,7 +188,7 @@
      <button data-alerts="late" ${a.late?'class="pj-hot"':'disabled'}><small>Просрочено</small><b>${a.late}</b></button>
      <button data-alerts="risk" ${a.flagged.length>a.late?'class="pj-hot"':'disabled'}><small>Под угрозой</small><b>${a.flagged.length-a.late}</b></button></div>
      <progress max="${a.count||1}" value="${a.done}" aria-label="Принято задач"></progress></div>
-     ${next?`<button class="pj-todo" data-pj-task="${str(next.id)}">${icon('flag')}<b>${next.status==='submitted'?'На проверке':dt(next.due_date)} · ${str(next.assignee_display)}</b><span>${str(next.title)}</span>${icon('arrow')}</button>`:''}
+     ${next?`<button class="pj-todo" data-pj-task="${str(next.id)}">${icon('flag')}<b>${next.status==='submitted'?'На проверке':nextDate(next)} · ${str(next.assignee_display)}</b><span>${str(next.title)}</span>${icon('arrow')}</button>`:''}
      <nav class="pj-tabs" aria-label="Представление проекта">
        ${Object.entries(views).map(([key,title])=>`<a href="${join(p.id,key)}" data-view-link="${key}" ${key===view?'aria-current="page"':''}>${icon(key)}${title}</a>`).join('')}
        <button type="button" class="view-picker" data-views aria-haspopup="dialog" aria-pressed="${extra}">${extra?views[view]:'Ещё'}</button>

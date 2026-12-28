@@ -115,6 +115,10 @@
 .wl-box textarea{display:block;height:auto;resize:vertical;min-height:68px}
 .wl-box .wl-form{margin:0;display:block}
 .wl-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:8px}
+.wl-box .wl-control-pair{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.wl-box .wl-control-pair:has([data-control-time][hidden]){grid-template-columns:minmax(0,1fr)}
+.wl-box .wl-control-pair input[type=time]{appearance:none;text-align:left}
+.wl-box .wl-control-pair input::-webkit-date-and-time-value{text-align:left}
 .wl-form>.wl-f{margin-bottom:10px}.wl-box .wl-form select:disabled{opacity:.75;background:#eef3f4}
 .wl-section{padding:10px;background:#f2f6f7;border-radius:10px;margin-bottom:6px}
 .wl-section .wl-flex{margin-bottom:6px;flex-wrap:nowrap}
@@ -153,10 +157,10 @@
   .wl-box .wl-note,.wl-box .wl-sendline span{font-size:12px}
   .wl-box .wl-foot{gap:6px}
   .wl-box .wl-pair{gap:7px}
-  .wl-box input[type=date]{padding:6px;appearance:none}
+  .wl-box :is(input[type=date],input[type=time]){padding:6px;appearance:none}
 }
 @media(max-width:370px){
-  .wl-box .wl-pair{grid-template-columns:minmax(0,1fr)}
+  .wl-box .wl-pair:not(.wl-control-pair){grid-template-columns:minmax(0,1fr)}
   .wl-box .wl-foot .btn{padding-inline:8px}
 }
 

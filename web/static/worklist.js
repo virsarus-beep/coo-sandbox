@@ -19,6 +19,8 @@
   const icon = key => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
   const esc = text => String(text ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const date = value => value ? String(value).slice(0,10).split('-').reverse().join('.') : '';
+  const controlTime = t => /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(t?.followup_time||'')?t.followup_time:'09:00';
+  const controlDate = t => t.followup_date?date(t.followup_date)+', '+controlTime(t):'';
   const stamp = value => value ? new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
   const formatNum = n => Number(n||0).toLocaleString('ru-RU');
   const inactive = task => ['done','archived'].includes(task.status);
@@ -89,7 +91,7 @@
   function row(t,today) {
     const late=!closed(t)&&t.due_date&&t.due_date<today;
     const due=t.due_date ? date(t.due_date) : '';
-    const watch=!closed(t)&&t.followup_date ? date(t.followup_date) : '';
+    const watch=!closed(t)?controlDate(t):'';
     const n=t.progress||{completed:0,total:0}, share=!personal(t)&&!inactive(t);
     const title = esc(t.title), id=esc(t.id);
     return `<div class="wl-row${late?' wl-late':''}" data-id="${id}">
@@ -298,8 +300,8 @@
       ${plan?`<button type="button" class="wl-back wl-plan-link" data-plan>↑ ${esc(plan.title)}</button>`:''}
       <div class="wl-dates">
         <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
-        <div><small>Контроль</small><strong>${esc(date(t.followup_date)||'Не назначен')}</strong></div>
-        ${!isClosed?`<button class="btn" data-dates>${t.due_date?'Изменить даты':'Указать срок'}</button>`:''}
+        <div><small>Контроль (МСК)</small><strong>${esc(controlDate(t)||'Не назначен')}</strong></div>
+        ${!isClosed?`<button class="btn" data-dates>Срок и контроль</button>`:''}
       </div>
       ${canShare?`<div class="wl-sendline"><button class="btn primary" data-share>${icon('send')} Поделиться</button><span>${t.first_opened_at?'Ссылка открыта '+esc(stamp(t.first_opened_at))+' МСК':'Ссылку ещё не открывали'}</span></div>`:''}
       <div class="wl-caption">Ожидаемый результат</div>
@@ -427,6 +429,7 @@
   }
   function edit(ctx,t,planId,datesOnly=false,item) {
     const tracked=!!(t&&root.Projects?.linked(ctx.workspace,t.id)?.length);
+    const customTime=ctx.workspace.followup_time_enabled===true||!!(t&&Object.hasOwn(t,'followup_time'));
     const draft=fromPlan(item);
     const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
     const sections=t?.sections||draft.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
@@ -441,14 +444,16 @@
         </div>
         <p data-transfer class="wl-note" hidden>После смены исполнителя прежняя ссылка перестанет работать. Передайте новую ссылку назначенному сотруднику.</p>
         <label class="wl-f">Ожидаемый результат<textarea rows="3" maxlength="4000" required name="purpose" placeholder="Что передать на проверку и как вы это оцените">${esc(t?.purpose??draft.purpose)}</textarea></label>`:`<strong>${esc(t.title)}</strong><p class="wl-note">${esc(t.assignee_display)}</p>`}
-      <div class="wl-pair">
-        <label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>
+      <label class="wl-f">Срок выполнения<input type="date" name="due_date" value="${esc(t?.due_date)}"></label>
+      <div class="wl-pair wl-control-pair">
         <label class="wl-f">Дата контроля<input type="date" name="followup_date" value="${esc(t?.followup_date)}"></label>
+        <label class="wl-f" data-control-time ${customTime&&t?.followup_date?'':'hidden'}>Время (МСК)<input type="time" name="followup_time" step="60" value="${controlTime(t)}"></label>
       </div>
       <p class="wl-note" data-control></p>
-      ${tracked?`<div data-reason hidden><p class="wl-note">Новый срок отразится в графике проекта. Причину переноса увидите в истории.</p>
-      <label class="wl-f">Кто предложил перенос<input name="initiator" maxlength="120" value="Я"></label>
-      <label class="wl-f">Причина переноса<input name="reason" maxlength="2000" placeholder="Что изменилось"></label></div>`:''}
+      ${t&&!t.due_date&&t.followup_date?'<button type="button" class="btn" data-use-control>Назначить срок на дату контроля</button>':''}
+      ${tracked?`<div data-reason hidden><p class="wl-note">Срок отразится в графике проекта. Основание сохранится в истории.</p>
+      <label class="wl-f">${t.due_date?'Кто предложил перенос':'Кто назначил срок'}<input name="initiator" maxlength="120" value="Я"></label>
+      <label class="wl-f">${t.due_date?'Причина переноса':'Основание для срока'}<input name="reason" maxlength="2000" placeholder="Что изменилось"></label></div>`:''}
       ${datesOnly?'':`
         <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>Один пункт на строку</span></div>
         ${completed.size?'<p class="wl-note">Чтобы изменить выполненный пункт, сначала снимите отметку в карточке.</p>':''}
@@ -459,10 +464,16 @@
       </form>`);
     const form=box.querySelector('form'), f=form.elements;
     box.querySelector('[data-cancel]').onclick=()=>t?details(ctx,t):ctx.close();
-    const control=box.querySelector('[data-control]');
-    const explain=()=>{control.textContent=f.followup_date.value?
-      (f.followup_date.value>ctx.today?'Напоминание — '+date(f.followup_date.value)+', 09:00 МСК. ':'Дата контроля будет видна в календаре. ')+(!f.due_date.value?'Срок выполнения согласуете отдельно.':'')
-      : 'Если срок пока неизвестен, укажите, когда уточнить готовность.';};
+    const control=box.querySelector('[data-control]'), useControl=box.querySelector('[data-use-control]');
+    const timeLabel=box.querySelector('[data-control-time]');
+    const explain=()=>{
+      const hasControl=!!f.followup_date.value;
+      timeLabel.hidden=!hasControl||!customTime;f.followup_time.required=hasControl&&customTime;f.followup_time.disabled=!hasControl||!customTime;
+      const future=Date.parse(f.followup_date.value+'T'+f.followup_time.value+':00+03:00')>Date.now();
+      control.textContent=hasControl?
+      (future?'Напоминание '+date(f.followup_date.value)+', '+f.followup_time.value+' МСК. ':'Напоминания на прошедшее время не отправляются. ')+(!f.due_date.value?'Срок выполнения не назначен.'+(tracked?' В Ганте будет только отметка контроля.':''):'')
+      : f.due_date.value?(tracked?'Срок выполнения будет виден в графике проекта.':'Срок выполнения назначен.'):'Если срок пока неизвестен, укажите дату контроля.';
+      if(useControl)useControl.hidden=!!f.due_date.value||!f.followup_date.value;};
     explain();
     f.due_date.onchange=()=>{
       if(tracked){
@@ -470,12 +481,18 @@
         box.querySelector('[data-reason]').hidden=!changed;
         f.initiator.required=f.reason.required=changed;
       }
-      if(t&&!t.due_date&&f.due_date.value&&t.followup_date&&f.followup_date.value===t.followup_date){
-        f.followup_date.value='';control.textContent='Предыдущая дата согласования снята. При необходимости укажите новую дату контроля.';return;
-      }
       explain();
     };
     f.followup_date.onchange=explain;
+    f.followup_time.oninput=explain;
+    if(useControl)useControl.onclick=()=>{
+      if(!f.followup_date.value)return;
+      f.due_date.value=f.followup_date.value;
+      f.followup_date.value='';
+      f.due_date.onchange();
+      control.textContent='Дата контроля перенесена в срок выполнения. Нажмите «Сохранить».';
+      f.due_date.focus();
+    };
     if(!datesOnly){
       f.assignee_display.onchange=()=>{box.querySelector('[data-transfer]').hidden=!t||f.assignee_display.value===current;};
       const editor=box.querySelector('.wl-edit-sections');
@@ -498,10 +515,11 @@
           title:datesOnly?t.title:f.title.value.trim(),purpose:datesOnly?t.purpose:f.purpose.value.trim(),
           assignee_display:datesOnly?t.assignee_display:f.assignee_display.value,
           plan_id:datesOnly?t.plan_id||null:f.plan_id.value||null,due_date:f.due_date.value||null,followup_date:f.followup_date.value||null,
+          ...(customTime?{followup_time:f.followup_date.value?f.followup_time.value:controlTime(t)}:{}),
           sections:datesOnly?t.sections:compileSections(form,t,completed)};
         if(tracked&&payload.due_date!==(t.due_date||null)){
           payload.initiator=f.initiator.value.trim();payload.reason=f.reason.value.trim();
-          if(!payload.initiator||!payload.reason)throw Error('Укажите инициатора и причину переноса.');
+          if(!payload.initiator||!payload.reason)throw Error('Укажите инициатора и основание изменения срока.');
         }
         if(!payload.title||!payload.purpose)throw Error('Укажите задачу и ожидаемый результат.');
         save(ctx,box,'save',payload,({task})=>{
