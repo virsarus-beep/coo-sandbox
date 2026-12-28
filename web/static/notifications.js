@@ -5,7 +5,7 @@
     ['Мой день', [
       ['morning', 'Утренняя сводка', '08:00'],
       ['day', 'За сутки до встречи'],
-      ['soon', 'За 10 минут до встречи'],
+      ['soon', 'В день встречи'],
       ['control', 'Контроль поручений', 'В указанное время']
     ]],
     ['Команда и проекты', [
@@ -14,15 +14,17 @@
       ['progress', 'Изменился чек-лист'],
       ['submitted', 'Результат ждёт проверки'],
       ['overdue', 'Задача просрочена'],
+      ['critical', 'Критическая просрочка', 'В приложении: в составе просрочек', true],
       ['project', 'Отклонение от плана проекта']
+    ]],
+    ['Итоги работы', [
+      ['daily', 'Итоги дня', '19:00', true],
+      ['weekly', 'Итоги недели', 'Пятница, 19:00', true]
     ]]
   ];
   const bell = '<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.7" d="M5.5 10a6.5 6.5 0 0 1 13 0c0 3 1 4.5 2 6a1 1 0 0 1-.9 1.5H4.4a1 1 0 0 1-.9-1.5c1-1.5 2-3 2-6ZM10 20.5a3 3 0 0 0 4 0M12 2v1.5"/></svg>';
-  const routing = `<section class="pane nt-max" aria-labelledby="nt-max-title">
-    <h2 id="nt-max-title">Что приходит в MAX</h2>
-    <p>В 19:00 — итоги дня, по пятницам — итоги недели. Отдельно — задачи с просрочкой от 24 часов.</p>
-    <p>Если нет подключённых устройств, MAX напомнит о встречах и датах контроля.</p>
-  </section>`;
+  const maxKeys=groups.flatMap(([,items])=>items.map(([key])=>key));
+  const validMax=value=>value&&maxKeys.every(key=>typeof value[key]==='boolean');
   let active = 0, epoch = 0;
 
   async function limit(operation, ms = 12000) {
@@ -63,12 +65,15 @@
     } catch { /* Missing worker, unsupported browser or permission already removed. */ }
   }
 
-  function preferences(values) {
-    return groups.map(([title,items]) =>
-      `<section class="pane nt-group"><header><h2>${title}</h2></header>${items.map(([key,label,time]) =>
-        `<label class="nt-option"><span>${label}</span>${time ? '<small>'+time+'</small>' : ''}
-          <input type="checkbox" role="switch" data-pref="${key}" ${values[key] ? 'checked' : ''}>
-        </label>`).join('')}</section>`).join('');
+  function preferences(values, maxValues, on) {
+    const toggle=(key,label,channel,checked)=>`<label class="nt-switch"><input type="checkbox" role="switch" ${channel==='MAX'?'data-max-pref':'data-pref'}="${key}" aria-label="${label}: ${channel}" ${checked?'checked':''}></label>`;
+    const empty=(hint)=>`<span class="nt-na" title="${hint}" aria-label="${hint}">·</span>`;
+    return `<div class="nt-matrix"><div class="nt-columns"><span>Тип уведомления</span><span>Приложение</span><span>MAX</span></div>${groups.map(([title,items]) =>
+      `<section class="nt-group"><h2>${title}</h2>${items.map(([key,label,time,maxOnly]) =>
+        `<div class="nt-option"><div class="nt-label"><span>${label}</span>${time ? '<small>'+time+'</small>' : ''}</div>
+          ${!maxOnly&&on?toggle(key,label,'Приложение',values?.[key]):empty(key==='critical'?'Входит в настройку просрочки':maxOnly?'Только MAX':'Устройство не подключено')}
+          ${maxValues?toggle(key,label,'MAX',maxValues[key]):empty('Настройки MAX не загружены')}
+        </div>`).join('')}</section>`).join('')}</div>`;
   }
 
   function render(ctx, request) {
@@ -78,7 +83,7 @@
     const standalone = navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches;
     const alive = () => epoch === session && host.isConnected !== false && ctx.el === host;
     const el = id => host.querySelector('#notify-'+id);
-    let registration, subscription, key, prefs, pending = false;
+    let registration, subscription, key, prefs, maxPrefs, maxConnected, maxLoading=true, maxError=false, pending = false, deviceMode='loading';
     const options = () => host.querySelectorAll('input[data-pref]');
     function status(text, failed=false) {
       if (!alive()) return;
@@ -91,11 +96,12 @@
       if (alive()) disableControls(value);
     }
     function disableControls(value) {
-      host.querySelectorAll('.nt-panel button, input[data-pref]').forEach(item => {item.disabled=value});
+      host.querySelectorAll('.nt-panel button, input[data-pref], input[data-max-pref]').forEach(item => {item.disabled=value});
       host.querySelector('.nt-panel')?.setAttribute('aria-busy',String(value));
     }
     function paint(title, info, mode) {
       if (!alive()) return;
+      deviceMode=mode;
       const on = mode === 'on';
       const canPreview = on || (registration && window.Notification?.permission === 'granted' &&
         (mode === 'retry' || mode === 'off'));
@@ -121,18 +127,66 @@
             <button id="notify-preview" class="btn">Показать пример на телефоне</button>
           </details>` : ''}
         </div>
-        ${on ? '<div class="nt-options">'+preferences(prefs)+'</div>' : ''}
-        ${mode === 'loading' ? '' : routing}
+        <div id="notify-options" class="nt-options"></div>
       </div>`;
+      paintOptions();
       if (pending) disableControls(true);
       if (canPreview) el('preview').onclick = () => run(preview);
       if (on) {
         el('test').onclick = () => run(test);
         el('disable').onclick = () => run(turnOff);
-        options().forEach(input => {input.onchange=() => run(() => save(input))});
       }
       if (mode === 'off') el('enable').onclick = () => run(enable);
       if (mode === 'retry') el('retry').onclick = start;
+    }
+    function maxStatus(text,failed=false) {
+      if (!alive()||!el('max-status')) return;
+      el('max-status').textContent=text;
+      el('max-status').classList.toggle('nt-error',failed);
+    }
+    function paintOptions() {
+      const box=el('options');
+      if(!alive()||!box) return;
+      const on=deviceMode==='on';
+      box.innerHTML=`<section class="pane nt-settings">
+        <header class="nt-settings-head"><h2>Каналы доставки</h2>${maxPrefs?`<span class="nt-connection ${maxConnected?'nt-ready':''}">MAX: ${maxConnected?'подключён':'не подключён'}</span>`:''}</header>
+        <p class="nt-guide">Приложение: это устройство. MAX: общие настройки, независимо от подключения устройств. Время МСК.</p>
+        ${maxLoading?'<p class="nt-guide" role="status">Загружаем настройки MAX…</p>':maxError?'<div class="nt-max-retry"><span>Настройки MAX недоступны</span><button id="notify-max-retry" class="btn">Повторить</button></div>':''}
+        <p id="notify-max-status" class="nt-max-status" role="status" aria-live="polite"></p>
+        ${on||maxPrefs?preferences(prefs,maxPrefs,on):''}
+      </section>`;
+      options().forEach(input=>{input.onchange=()=>run(()=>save(input))});
+      box.querySelectorAll('[data-max-pref]').forEach(input=>{input.onchange=()=>run(()=>saveMax(input))});
+      if(el('max-retry'))el('max-retry').onclick=loadMax;
+      if(pending)disableControls(true);
+    }
+    async function loadMax() {
+      maxLoading=true;maxError=false;
+      paintOptions();
+      try {
+        const state=await rpc(ctx.api,'notifications.max.get',{});
+        if(!validMax(state.prefs))throw new Error('max_settings');
+        maxPrefs=state.prefs;maxConnected=state.connected===true;
+      } catch {
+        maxError=true;
+        // Never present a guessed preference as a saved server setting.
+        maxPrefs=null;
+      } finally {maxLoading=false;paintOptions()}
+    }
+    async function saveMax(input) {
+      const topic=input.dataset.maxPref, enabled=input.checked;
+      if(!maxPrefs || !maxKeys.includes(topic))return;
+      maxStatus('Сохраняем…');
+      try {
+        const result=await rpc(ctx.api,'notifications.max.save',{topic,enabled});
+        if(!validMax(result.prefs))throw new Error('max_settings');
+        maxPrefs=result.prefs;maxConnected=result.connected===true;
+        maxStatus('Настройки MAX сохранены');
+      } catch {
+        maxStatus('Сохранение не подтверждено. Повторите после проверки связи.',true);
+      } finally {
+        if(alive())host.querySelectorAll('[data-max-pref]').forEach(item=>{item.checked=!!maxPrefs[item.dataset.maxPref]});
+      }
     }
     function denied() {
       paint('Уведомления заблокированы', ios
@@ -145,7 +199,7 @@
     function showDisconnected() {
       paint('На этом устройстве', 'Разрешите уведомления. Сразу после подключения отправим пример с сервера.', 'off');
     }
-    async function start() {
+    async function startDevice() {
       if (ios && !standalone) {
         return paint('Откройте с главного экрана', 'В Safari добавьте плановик на экран «Домой» и запустите его через иконку.', 'install');
       }
@@ -175,8 +229,8 @@
       lock(true);
       try { await action() }
       catch (err) {
-        if (Notification.permission === 'denied') denied();
-        else if (action === enable && Notification.permission === 'granted') {
+        if (window.Notification?.permission === 'denied' && action===enable) denied();
+        else if (action === enable && window.Notification?.permission === 'granted') {
           showDisconnected();
           status('Подключение не подтверждено. Повторите попытку или посмотрите пример на устройстве.',true);
           if (alive() && el('help')) el('help').open = true;
@@ -256,6 +310,9 @@
       if (!result.server) status('Устройство отключено. Сервер пока не подтвердил отключение.',true);
       else if (!result.device) status('Сервер отключил отправку на это устройство.');
       else status('Уведомления отключены только на этом устройстве.');
+    }
+    function start() {
+      return Promise.allSettled([startDevice(),loadMax()]);
     }
     return start();
   }
