@@ -116,6 +116,8 @@
         <button class="wl-icon" data-page="1" aria-label="Следующая страница" ${state.page>=pages?'disabled':''}>${icon('next')}</button>`:''}
       </div></div>`;
   }
+  let pageCache=new WeakMap();
+  function clearCache(){pageCache=new WeakMap();clearTimeout(searchTimer);++requestNo;}
   function render(ctx) {
     clearTimeout(searchTimer);
     ctx.el.innerHTML=`<section class="wl">
@@ -137,32 +139,42 @@
       tabs.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
       refresh();
     }
-    let rendered='',pending=false;
-    ctx.refreshTasks=()=>panel.isConnected&&!pending&&!ctx.editing?.()?refresh(false,true):undefined;
-    async function refresh(scroll=false,background=false) {
-      if(!background)clearTimeout(searchTimer);
+    let rendered='',shownQuery='',pending=false;
+    const query=()=>JSON.stringify([ctx.today,{...state,q:state.q.trim()}]);
+    const lastPage=pageCache.get(ctx);
+    if(lastPage?.query===query()){
+      counts=lastPage.data.counts;rendered=lastPage.rendered;shownQuery=lastPage.query;
+      results.innerHTML=pageHtml(ctx,lastPage.data);
+    }
+    ctx.refreshTasks=(force=false)=>panel.isConnected&&(force||!pending&&!(ctx.taskEditing||ctx.editing)?.())?refresh(false,true,force):undefined;
+    async function refresh(scroll=false,background=false,force=false) {
+      if(!background||force)clearTimeout(searchTimer);
       const ticket=++requestNo;pending=false;
       if (state.from && state.to && state.from>state.to) { results.setAttribute('aria-busy','false');results.innerHTML='<div class="wl-empty">Начальная дата позже конечной. Проверьте период.</div>';return; }
       pending=true;
-      if(!background){
+      const wanted=query(),keep=rendered&&shownQuery===wanted;
+      if(!keep){
+        rendered='';shownQuery='';
         results.setAttribute('aria-busy','true');
         results.innerHTML='<div class="wl-empty">Загружаем задачи…</div>';
       }
       try {
-        const data = await ctx.api('task.list',{...state,q:state.q.trim()});
-        if(ticket!==requestNo||!panel.isConnected||background&&ctx.editing?.())return;
+        const data = await ctx.api('task.list',{...state,q:state.q.trim()},10000);
+        if(ticket!==requestNo||!panel.isConnected)return;
         if(!Array.isArray(data.rows)||!Number.isInteger(data.total))throw Error('Не удалось получить список задач.');
         const pages=Math.max(1,Math.ceil(data.total/state.limit));
         if(state.page>pages){state.page=pages;return refresh(scroll,background);}
         const key=JSON.stringify([ctx.today,state.page,state.filter,data]);
-        if(background&&rendered===key)return;
-        rendered=key;
-        counts=data.counts;
+        ctx.taskListReceived?.();
+        if(rendered===key&&keep)return;
+        rendered=key;shownQuery=wanted;
+        counts=data.counts;pageCache.set(ctx,{query:wanted,rendered:key,data});
         results.innerHTML=pageHtml(ctx,data);
         if(scroll)panel.scrollIntoView({block:'start'});
       } catch(error) {
-        if(background&&ticket===requestNo&&panel.isConnected)throw error;
-        if(ticket===requestNo) results.innerHTML=`<div class="wl-empty">${esc(error.message)}<button class="btn" data-reload>Повторить</button></div>`;
+        if(ticket!==requestNo||!panel.isConnected)return;
+        ctx.taskListFailed?.(error);
+        if(!keep)results.innerHTML=`<div class="wl-empty">${esc(error.message)}<button class="btn" data-reload>Повторить</button></div>`;
       } finally { if(ticket===requestNo){pending=false;results.setAttribute('aria-busy','false');} }
     }
     panel.querySelector('input[type="search"]').addEventListener('input',e=>{
@@ -181,13 +193,14 @@
       if('choose' in d){
         ctx.choose({title:'Список задач',items:categories(counts,ctx.today),selected:state.filter,onSelect:setView});
       } else if('toggle' in d){
-        preferences(ctx,settings=>{
+        const openFilters=()=>preferences(ctx,settings=>{
           ctx.close();if(!panel.isConnected)return;
           Object.assign(state,settings,{page:1});
           counts=undefined;
           button.innerHTML=filterButton();
           refresh();
         });
+        if(ctx.withPlans)ctx.withPlans(openFilters);else openFilters();
       } else if('reload' in d) refresh();
       else if('reset' in d){filter('active');render(ctx);}
       else if('filter' in d) setView(state.filter===d.filter?lastCategory:d.filter);
@@ -289,14 +302,14 @@
   }
   function details(ctx,t,expanded) {
     const isClosed=closed(t), review=t.status==='submitted', completed=new Set(t.completed_ids);
-    const plan=ctx.workspace.planning?.find(p=>p.id===t.plan_id);
+    const plan=ctx.workspace?.planning?.find(p=>p.id===t.plan_id);
     const proof=safeLink(t.evidence_url);
     const changes={id:t.id,version:t.version};
     const canShare=!personal(t)&&!inactive(t);
     const box=modal(ctx,'Задача',`
       <div class="wl-flex wl-meta">${chip(t)}<span>${esc(t.assignee_display)}</span>${!isClosed?`<button class="wl-back" data-edit>${icon('edit')} Изменить</button>`:''}</div>
       <h3 class="wl-detail-title">${esc(t.title)}</h3>
-      ${(root.Projects?.linked(ctx.workspace,t.id)||[]).map(p=>`<a class="wl-back wl-plan-link" href="${root.Projects.join(p.id)}" data-pj-link>↗ Проект · ${esc(p.title)}</a>`).join('')}
+      ${(root.Projects?.linked(ctx.workspace||{},t.id)||[]).map(p=>`<a class="wl-back wl-plan-link" href="${root.Projects.join(p.id)}" data-pj-link>↗ Проект · ${esc(p.title)}</a>`).join('')}
       ${plan?`<button type="button" class="wl-back wl-plan-link" data-plan>↑ ${esc(plan.title)}</button>`:''}
       <div class="wl-dates">
         <div><small>Срок выполнения</small><strong>${esc(date(t.due_date)||'Согласуется')}</strong></div>
@@ -326,8 +339,9 @@
       </div>`);
     box.querySelectorAll('[data-pj-link]').forEach(x=>x.onclick=()=>ctx.close());
     box.querySelector('[data-plan]')?.addEventListener('click',()=>ctx.openEntry(plan.id));
-    box.querySelector('[data-edit]')?.addEventListener('click',()=>edit(ctx,t));
-    box.querySelector('[data-dates]')?.addEventListener('click',()=>edit(ctx,t,null,true));
+    const ready=fn=>ctx.withPlans?ctx.withPlans(fn):fn();
+    box.querySelector('[data-edit]')?.addEventListener('click',()=>ready(()=>edit(ctx,t)));
+    box.querySelector('[data-dates]')?.addEventListener('click',()=>ready(()=>edit(ctx,t,null,true)));
     box.querySelector('[data-share]')?.addEventListener('click',()=>share(ctx,t));
     const groups=box.querySelector('.wl-groups');
     const toggle=box.querySelector('[data-expand]');
@@ -546,6 +560,6 @@
       showError(box,error);
     }
   }
-  root.Worklist={render,open,filter,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
+  root.Worklist={render,open,filter,clearCache,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
   if(typeof module!=='undefined'&&module.exports)module.exports={categories,views,fromPlan,shareMessage,compileSections,row,pageHtml,filter,render};
 })(globalThis);

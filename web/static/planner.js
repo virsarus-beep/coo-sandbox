@@ -12,8 +12,9 @@ const names={overview:'Обзор',tasks:'Задачи',calendar:'Календа
 const paths={check:'M4 12l5 5L20 6',late:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',notifications:'M5 10a7 7 0 0 1 14 0c0 3 1 5 2 7H3c1-2 2-4 2-7M10 20q2 3 4 0M12 2v1',projects:'M3 3v18h18M6 6h6v2H6zM10 11h7v2h-7zM14 16h7v2h-7z',overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',tasks:'M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3.5M2 12l1.5 1.5L6 10.5M2 19l1.5 1.5L6 17.5',calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',plans:'M5 4h14v16H5zM8 8h8m-8 4h5m-5 4h8',goals:'M20 10a8 8 0 1 1-6-6M16 11a4.2 4.2 0 1 1-3-3M12 12l8-8m-3 3V3m0 4h4',kpis:'M3 20h18M5 16v-5m7 5V4m7 12V8',team:'M2 20v-2q0-4 6-4t6 4v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0m4-4a4 4 0 0 1 0 8m1 3q5 0 5 5',history:'M4 5v5h5m-5-1a9 9 0 1 1 0 7m8-9v5l4 2',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6m10 6v6',more:'M4 12h.2M12 12h.2M20 12h.2',refresh:'M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2m-1 6a8 8 0 0 0 15 2',right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M5 12h14M12 5v14',link:'M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2'};
 const icon=k=>`<svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="${k==='more'?3.6:1.75}" d="${paths[k]}"/></svg>`;
 let token='',page='',toastTimer,initial=true,busy=false,seq=0,oldCopy=null,lastSync=0,stale=false;
-let requestsInFlight=0;
-window.PlannerPWA?.guard(()=>!editing()&&!busy&&!requestsInFlight&&!$('#enter input')?.value);
+let requestsInFlight=0,taskSyncAt=0,taskFailure=null,taskRetry=null,taskDelay=5000;
+// Ordinary reads do not block an explicitly requested application update.
+window.PlannerPWA?.guard(()=>!dialog.open&&!requestsInFlight&&!window.PlannerNotifications?.busy()&&!$('#install-sheet')?.open&&!$('.ag-moving')&&!$('#enter input')?.value);
 const installApp='<button type="button" class="btn" data-install-app><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="1.8" d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>Установить приложение</button>';
 function toast(message){clearTimeout(toastTimer);toastBox.textContent=message;toastBox.hidden=false;(dialog.open?dialog:document.body).append(toastBox);toastTimer=setTimeout(()=>toastBox.hidden=true,4200)}
 function close(){if(dialog.open)dialog.close();document.body.append(toastBox);dialog.replaceChildren()}
@@ -68,7 +69,7 @@ function readPending(){
 }
 function enterKey(key,feedback){
  if(dialog.open)close();
- ctx.workspace=null;pendingAction=null;legacyChecked=false;revision='';oldCopy=null;initial=true;lastSync=0;token=key;
+ ctx.workspace=null;pendingAction=null;legacyChecked=false;revision='';oldCopy=null;initial=true;lastSync=0;resetTaskSync();token=key;
  // Keep only an unconfirmed key for this tab, so a failed first load survives reload.
  try{sessionStorage.setItem(PENDING,JSON.stringify({key,until:Date.now()+600000}))}catch{}
  return sync(feedback);
@@ -78,7 +79,7 @@ const connectionError=()=>failure('network','Не удалось получит�
 const malformed=()=>failure('invalid_response','Ответ сервера пришёл не полностью.',true);
 async function api(action,data={},timeout=30000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
- const read=action==='home';
+ const read=['home','task.list','task.get','task.link','history','project.history','backup','import.check'].includes(action);
  if(!read)requestsInFlight++;
  try{
   const res=await fetch(API,{method:'POST',headers:{'X-COO-Owner-Token':token,'Content-Type':'application/json'},body:JSON.stringify({action,data}),signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
@@ -135,12 +136,16 @@ async function readHome(mine,cold,part,base){
   }
  }
 }
-const ctx={esc,date,toast,modal,choose,close,api,editing,workspace:null,get today(){return iso(Date.now())},
- openEntry:id=>withPlans(()=>Roadmap.open(ctx,id)),openTask:id=>withPlans(()=>Worklist.open(ctx,id)),newTask:(plan,item)=>withPlans(()=>Worklist.create(ctx,plan,item)),
+const ctx={esc,date,toast,modal,choose,close,api,editing,taskEditing,workspace:null,get today(){return iso(Date.now())},
+ openEntry:id=>withPlans(()=>Roadmap.open(ctx,id)),openTask:id=>Worklist.open(ctx,id),newTask:(plan,item)=>withPlans(()=>Worklist.create(ctx,plan,item)),withPlans,taskListReceived,taskListFailed,
  listTasks:(f='all',plan)=>{Worklist.filter(f,plan);go('tasks')},
  async mutate(action,data){
    const result=await api(action,data);
-   await sync(false);
+   if(action.startsWith('task.')&&taskView()){
+     // Return the confirmed write without waiting for the unrelated home read.
+     void ctx.refreshTasks(true);
+     void sync(false);
+   }else await sync(false);
    return result;
  }};
 function go(target){close();if(page===target)render();else location.hash=target}
@@ -155,15 +160,15 @@ function render(){
  const route=location.hash.match(/^#projects(?:\/([a-z0-9_-]{1,120})(?:\/(gantt|stages|hist|card))?)?$/i);
  const notice=location.hash.match(/^#(tasks|calendar)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
  const key=notice?notice[1]:route?'projects':deep?deep[1]:location.hash.slice(1);
- if(key==='review'&&w?.planning) {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
+ if(key==='review'&&typeof Worklist!=='undefined') {Worklist.filter('submitted');history.replaceState(null,'','#tasks')}
  const next=key==='review'?'tasks':Object.hasOwn(names,key)?key:'overview';
  if(page!==next){window.scrollTo(0,0);page=next}
  document.title=names[page]+' · Плановик COO';
  shell.innerHTML=`<aside class="rail"><a class="brand" href="#overview"><img src="./static/favicon.svg" width="32" height="32" alt="">Плановик <b>COO</b></a>
  <nav aria-label="Работа">${rail.map(navEntry).join('')}<div class="rail-label">Управление</div>${management.map(navEntry).join('')}</nav>
  <div class="rail-bottom">${navEntry('notifications')}${navEntry('settings')}</div></aside>
- <div class="surface"><header class="top" data-page="${page}"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1>${page==='tasks'&&w?.counts.overdue?`<button class="task-risk" data-do="filter" data-id="overdue" title="Все просроченные задачи" aria-label="Все просроченные задачи · ${Number(w.counts.overdue)}"><span>${icon('late')}${Number(w.counts.overdue)}</span></button>`:''}</div>
- <div class="top-actions"><a class="sync-time" href="#settings"><time>${date(ctx.today)}</time><span id="sync-state"></span></a><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button>${page==='tasks'&&w?.planning?`<button class="btn primary task-add" data-do="new-task" aria-label="Создать задачу">${icon('plus')}<span>Задача</span></button>`:''}</div></header>
+ <div class="surface"><header class="top" data-page="${page}"><div class="top-title"><img src="./static/favicon.svg" alt="" width="26" height="26"><h1>${names[page]}</h1>${page==='tasks'?taskRisk(w):''}</div>
+ <div class="top-actions"><a class="sync-time" href="#settings"><time>${date(ctx.today)}</time><span id="sync-state"></span></a><button class="ic" data-do="refresh" title="Обновить данные" aria-label="Обновить данные">${icon('refresh')}</button>${page==='tasks'?`<button class="btn primary task-add" data-do="new-task" aria-label="Создать задачу">${icon('plus')}<span>Задача</span></button>`:''}</div></header>
  <div id="network" role="status" hidden></div>
  ${page==='overview'?`<button class="legacy" data-do="old" ${oldCopy?'':'hidden'}>На этом устройстве есть прежняя копия. Проверить перенос →</button>`:''}
  <main id="canvas"></main></div>
@@ -300,7 +305,7 @@ function settings(){
  ctx.el.innerHTML=`<section class="pane account"><header><h2>Рабочее пространство</h2><span class="tag">На сервере</span></header>
  <div class="pad"><p>Все устройства работают с одной базой. Для входа используйте личную ссылку.</p>
  <div class="account-actions"><a class="btn" href="#notifications">${icon('notifications')}Уведомления</a>${installApp}<button class="btn" data-do="backup">Скачать копию данных</button></div>
- <details><summary>Как хранятся данные</summary><p>Плановик сохраняет изменения в Supabase. Данные обновляются при возврате в приложение и раз в минуту. Пока вы заполняете форму, обновление приостановлено.</p></details>
+ <details><summary>Как хранятся данные</summary><p>Плановик сохраняет изменения в Supabase. Список задач загружается отдельно от остальных данных и обновляется при возврате в приложение и раз в минуту. При сбое сохраняется последний полученный экран. Фоновое обновление не заменяет введённые данные формы.</p></details>
  <details ${oldCopy?'open':''}><summary>Перенос прежних данных</summary><div class="stack"><p>Перед переносом вы увидите состав копии. Существующие записи сохранятся.</p>
  ${oldCopy?'<button class="btn" data-do="old">Проверить копию с устройства</button>':''}<label class="field">Локальная копия JSON<input type="file" id="importfile" accept=".json,application/json"></label></div></details>
  <div class="account-exit"><p>Устройство запоминает ключ входа. На общем устройстве выйдите после работы.</p><button class="btn" data-do="logout">Выйти</button></div></div></section>`;
@@ -339,7 +344,7 @@ function waiting(text){
  <div aria-hidden="true" class="boot-rows"><i></i><i></i><i></i></div></section>`;
 }
 function loading(message='Загружаем данные…'){
- bootMessage=message;draw();
+ bootMessage=message;if(!taskView())draw();
 }
 function landing(message){
  startScreen(message,'<form id="enter" class="stack"><label class="field">Личная ссылка<input type="password" autocomplete="off" required placeholder="Вставьте ссылку на плановик"></label><button class="btn primary">Открыть</button></form>'+installApp);
@@ -380,9 +385,53 @@ function draw(){
    '<button class="btn primary" data-do="reload">Обновить приложение</button><a href="#overview">К обзору</a>');
  }
 }
+function taskView(){return page==='tasks'&&typeof ctx.refreshTasks==='function'}
+function taskRisk(w){const n=Number(w?.counts?.overdue||0);return `<button class="task-risk" data-do="filter" data-id="overdue" title="Все просроченные задачи" aria-label="Все просроченные задачи · ${n}" ${n?'':'hidden'}><span>${icon('late')}${n}</span></button>`}
+function updateTaskChrome(){
+ const counts=ctx.workspace?.counts;if(!counts)return;
+ const risk=$('.task-risk');if(risk){risk.hidden=!counts.overdue;risk.innerHTML=`<span>${icon('late')}${Number(counts.overdue)}</span>`;risk.setAttribute('aria-label','Все просроченные задачи · '+Number(counts.overdue))}
+ for(const link of shell.querySelectorAll('a[href="#tasks"]')){
+  const count=link.querySelector('i');if(count){if(counts.active)count.textContent=counts.active;else count.remove()}
+  else if(counts.active){const c=document.createElement('i');c.textContent=counts.active;link.append(c)}
+ }
+}
+function resetTaskSync(){
+ clearTimeout(taskRetry);taskRetry=null;taskSyncAt=0;taskFailure=null;taskDelay=5000;
+ if(typeof Worklist!=='undefined')Worklist.clearCache?.();
+}
+function denyAccess(){
+ ++seq;busy=false;resetTaskSync();pendingAction=null;
+ try{if(localStorage.getItem(ACCESS)===token)localStorage.removeItem(ACCESS)}catch{}
+ forgetPending();token='';ctx.workspace=null;revision='';canRetry=false;ctx.refreshTasks=null;
+ if(dialog.open)close();
+ landing(errors.forbidden);
+}
+function taskListReceived(){
+ taskSyncAt=Date.now();taskFailure=null;taskDelay=5000;clearTimeout(taskRetry);taskRetry=null;
+ beginSession();paintConnection();
+}
+function taskListFailed(error){
+ if(error?.code==='forbidden')return denyAccess();
+ taskFailure=error;paintConnection();
+ if(!taskRetry&&error?.temporary!==false){
+  taskRetry=setTimeout(()=>{taskRetry=null;taskDelay=Math.min(taskDelay*2,60000);
+   if(taskView()&&!document.hidden&&navigator.onLine!==false&&!requestsInFlight)void ctx.refreshTasks();
+  },taskDelay);
+ }
+}
 function paintConnection(){
  const link=$('#sync-state'),notice=$('#network');
  if(!link||!notice)return;
+ if(page==='tasks'&&(taskSyncAt||taskFailure)){
+  const down=navigator.onLine===false,failed=down||!!taskFailure;
+  link.textContent=down?'Нет сети':taskFailure?'Нет связи':'Задачи · '+time(taskSyncAt);
+  link.title=taskSyncAt?'Последний ответ списка задач в '+time(taskSyncAt)+' МСК':'Список задач ещё не получен';
+  link.classList.toggle('warn',failed);
+  notice.hidden=!(failed&&taskSyncAt||!failed&&(stale||loadFailure));
+  notice.textContent=notice.hidden?'':failed?'Последний успешный ответ: '+time(taskSyncAt)+' МСК. ':'Задачи доступны. Остальные данные не обновились. ';
+  if(!notice.hidden){const button=document.createElement('button');button.className='boot-retry';button.dataset.do='refresh';button.textContent='Обновить';notice.appendChild(button)}
+  return;
+ }
  if(!ctx.workspace){
   link.textContent=loadFailure?'Нет связи':'Подключение…';link.title=loadFailure?'Нет ответа от сервера':'Подключаемся к общей базе';
   notice.hidden=true;return;
@@ -400,8 +449,13 @@ function paintConnection(){
 function editing(){
  return document.hidden||dialog.open||window.PlannerNotifications?.busy()||$('#install-sheet')?.open||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')||!!$('.ag-moving');
 }
+function taskEditing(){
+ return document.hidden||dialog.open||window.PlannerNotifications?.busy()||$('#install-sheet')?.open||document.activeElement?.matches('[data-jump]')||!!$('.ag-moving');
+}
 function pullChanges(force=false){
- if(busy||editing()||navigator.onLine===false||!validKey(token))return;
+ if(document.hidden||navigator.onLine===false||!validKey(token)||requestsInFlight)return;
+ if(taskView()&&(force||taskFailure||Date.now()-taskSyncAt>1500))void ctx.refreshTasks();
+ if(busy||editing())return;
  if(!ctx.workspace){
   if(canRetry&&(force||Date.now()-lastAttempt>1500))return sync(false);
   return;
@@ -411,19 +465,20 @@ function pullChanges(force=false){
 }
 // Choose the smallest useful first screen. Never merge parts of different revisions.
 function firstPart(){
- return /^#(projects|plans|tasks|goals|kpis|review)(\/|$)/.test(location.hash)?'plans':'agenda';
+ return /^#(tasks|review)(\/|$)/.test(location.hash)?null:/^#(projects|plans|goals|kpis)(\/|$)/.test(location.hash)?'plans':'agenda';
 }
 function needsPart(page,w){
+ if(page==='tasks'&&typeof Worklist!=='undefined')return false;
  if(!w)return true;
  if(['team','history','settings','notifications'].includes(page))return false;
  return ['overview','calendar'].includes(page)?!w.events:!w.planning;
 }
 function withPlans(fn){
  if(ctx.workspace?.planning)return fn();
- if(!ctx.workspace)return;
+ if(!validKey(token))return;
  pendingAction=fn;
  if(!busy)sync(false);
- else toast('Загружаем данные для карточки…');
+ toast('Загружаем данные для карточки…');
 }
 function beginSession(){
  if(!initial)return;
@@ -433,17 +488,19 @@ function beginSession(){
 }
 async function sync(feedback,background=false){
  const mine=++seq,cold=!ctx.workspace;busy=true;canRetry=false;
- const control=$('[data-do="refresh"]');if(control)control.disabled=true;
- if(cold){loadFailure=null;loading()}
+ const control=taskView()?null:$('[data-do="refresh"]');if(control)control.disabled=true;
+ if(cold){loadFailure=null;if(!taskView())loading()}
+ // Worklist is deferred; start it when its module is ready, not when home finishes.
+ void modulesReady.then(()=>{if(mine===seq&&page==='tasks'&&!taskView())draw()});
  try{
   let result=await readHome(mine,cold,cold?firstPart():null);
-  if(!result||mine!==seq||background&&editing())return;
+  if(!result||mine!==seq||background&&editing()&&!taskView())return;
   await modulesReady;
-  if(mine!==seq||background&&editing())return;
+  if(mine!==seq||background&&editing()&&!taskView())return;
   let preserve=false;
   if(result.part){
    ctx.workspace=result.workspace;revision='';lastSync=Date.now();stale=false;
-   beginSession();draw();
+   beginSession();if(!taskView())draw();else {updateTaskChrome();paintConnection()}
    const other=result.part==='plans'?'agenda':'plans';
    const rest=await readHome(mine,false,other,result.revision);
    if(!rest||mine!==seq)return;
@@ -459,23 +516,23 @@ async function sync(feedback,background=false){
   const {workspace}=result;
   const unchanged=background&&iso(lastSync)===ctx.today&&
    (result.unchanged===true||JSON.stringify(ctx.workspace)===JSON.stringify(workspace));
-  if(unchanged&&page==='tasks'&&ctx.refreshTasks)await ctx.refreshTasks();
-  if(mine!==seq||background&&editing())return;
-  ctx.workspace=workspace;revision=result.revision||'';lastSync=Date.now();stale=false;
+  if(mine!==seq||background&&editing()&&!taskView())return;
+  ctx.workspace=workspace;revision=result.revision||'';lastSync=Date.now();stale=false;loadFailure=null;
   beginSession();
-  if(!unchanged&&!preserve)draw();else paintConnection();
+  if(taskView()){updateTaskChrome();paintConnection()}
+  else if(!unchanged&&!preserve)draw();else paintConnection();
   if(!legacyChecked){legacyChecked=true;void checkOld(token)}
   const fn=pendingAction;pendingAction=null;
   if(fn)fn();
   if(feedback&&!cold)toast('Данные обновлены');
  }catch(e){
   if(mine!==seq)return;
-  pendingAction=null;
+  const wanted=pendingAction;pendingAction=null;
   if(e.code==='forbidden'){
-   try{if(localStorage.getItem(ACCESS)===token)localStorage.removeItem(ACCESS)}catch{}
-   forgetPending();token='';ctx.workspace=null;revision='';canRetry=false;
-   if(dialog.open)close();
-   landing(errors.forbidden);
+   denyAccess();
+  }else if(taskView()){
+   loadFailure=e;stale=true;lastAttempt=Date.now();canRetry=!!e.temporary||e.code==='rate_limit';
+   paintConnection();if(wanted)toast('Не удалось загрузить параметры. Повторите.');
   }else if(!ctx.workspace){
    lastAttempt=Date.now();canRetry=!!e.temporary||e.code==='rate_limit';
    retryPage(e.code?e:connectionError());
@@ -498,13 +555,16 @@ shell.addEventListener('click',async e=>{
  const id=button.dataset.id;try{
  switch(button.dataset.do){
  case 'more':more();break;
- case 'refresh':if(!busy)await sync(true);break;
+ case 'refresh':if(taskView()){
+   void ctx.refreshTasks(true);
+   if(!busy)void sync(false);
+ }else if(!busy)await sync(true);break;
  case 'probe':button.disabled=true;await probe();break;
  case 'reload':location.reload();break;
- case 'new-task':if(page==='tasks')Worklist.newForList(ctx);else ctx.newTask();break;
+ case 'new-task':if(page==='tasks')withPlans(()=>Worklist.newForList(ctx));else ctx.newTask();break;
  case 'task':ctx.openTask(id);break;
  case 'filter':ctx.listTasks(id);break;
- case 'share':withPlans(()=>Worklist.open(ctx,id,null,true));break;
+ case 'share':Worklist.open(ctx,id,null,true);break;
  case 'event':Agenda.open(ctx,id);break;
  case 'new-event':Agenda.open(ctx,null,ctx.today);break;
  case 'entry':Roadmap.open(ctx,id);break;
@@ -512,7 +572,7 @@ shell.addEventListener('click',async e=>{
  case 'person':editPerson(id);break;
  case 'old':showImport(oldCopy);break;
  case 'backup':button.disabled=true;await backup();break;
- case 'logout':button.disabled=true;await window.PlannerNotifications?.disable(notifyRequest);++seq;forgetPending();revision='';canRetry=false;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
+ case 'logout':button.disabled=true;await window.PlannerNotifications?.disable(notifyRequest);++seq;resetTaskSync();forgetPending();revision='';canRetry=false;try{localStorage.removeItem(ACCESS)}catch{}token='';ctx.workspace=null;oldCopy=null;initial=true;location.replace(location.pathname);break;
  }
  }catch(err){toast(err.message)}finally{button.disabled=false}
 });

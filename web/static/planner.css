@@ -139,7 +139,7 @@ h1,h2,h3,.brand{font-family:Manrope,sans-serif;font-weight:700;letter-spacing:-.
  .sync-time{align-items:flex-end}
  .sync-time #sync-state{font-size:11px}
  .pulse span{font-size:clamp(11px,3vw,12px)}
- .top[data-page=tasks]:has(.task-risk) .top-title img{display:none}
+ .top[data-page=tasks]:has(.task-risk:not([hidden])) .top-title img{display:none}
  #sheet{padding-bottom:0}
 }
 @media(max-width:389px){
