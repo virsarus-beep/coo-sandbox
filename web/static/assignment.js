@@ -86,7 +86,8 @@ export function taskMarkup(task, ui = {}) {
   const disabled = editable ? '' : ' disabled';
   const checklistDisabled = editable && !ui.draftConflict ? '' : ' disabled';
   const comment = ui.comment ?? task.comment ?? '', evidence = ui.evidence ?? task.evidence_url ?? '';
-  const allDone = task.progress.total > 0 && task.progress.completed === task.progress.total;
+  const hasChecklist = task.progress.total > 0;
+  const allDone = task.progress.completed === task.progress.total;
   const canSubmit = editable && !ui.draftConflict && allDone && !!(comment.trim() || safeEvidence(evidence.trim()));
   const openSections = ui.openSections || new Set(task.sections.length ? [task.sections[0].id] : []);
   const sections = task.sections.map((section, index) => {
@@ -115,9 +116,9 @@ export function taskMarkup(task, ui = {}) {
     <details class="instructions"${fresh ? ' open' : ''}>
       <summary>Как выполнить поручение<span class="chevron" aria-hidden="true"></span></summary>
       <ol>
-        <li>Нажмите «Приступить». Руководитель увидит начало работы.</li>
-        <li>Открывайте разделы и отмечайте готовые пункты. Отметки сохраняются автоматически.</li>
-        <li>Когда все пункты готовы, добавьте комментарий или ссылку и нажмите «Передать результат».</li>
+        ${fresh ? '<li>Нажмите «Приступить». Руководитель увидит начало работы.</li>' : ''}
+        ${hasChecklist ? '<li>Открывайте разделы и отмечайте готовые пункты. Отметки сохраняются автоматически.</li>' : ''}
+        <li>${hasChecklist ? 'Когда все пункты готовы, добавьте' : 'Добавьте'} комментарий или ссылку и нажмите «Передать результат».</li>
       </ol>
     </details>` : '';
   const start = fresh ? `
@@ -141,13 +142,13 @@ export function taskMarkup(task, ui = {}) {
       ${task.feedback ? `<p class="revision"><strong>Комментарий руководителя</strong><br>${esc(task.feedback)}</p>` : ''}
       ${instructions}${start}
     </section>
-    <section class="checklist-card">
+    ${hasChecklist ? `<section class="checklist-card">
       <div class="checklist-heading">
         <div class="section-topline"><h2>Пункты чек-листа</h2><span class="total-count">${task.progress.completed} / ${task.progress.total}</span></div>
         <progress class="progress" max="${Math.max(1, task.progress.total)}" value="${task.progress.completed}" aria-label="Выполненные пункты чек-листа">${task.progress.completed} / ${task.progress.total}</progress>
       </div>
       ${sections}
-    </section>${report}${submit}`;
+    </section>` : ''}${report}${submit}`;
 }
 
 export function startAssignmentPage(documentObject = document, locationObject = location) {
@@ -235,7 +236,7 @@ export function startAssignmentPage(documentObject = document, locationObject = 
       if (error.code === 'inaccessible') return inaccessible();
       if (error.code === 'conflict' && error.task) {
         applyTask(error.task, state.dirty); state.draftConflict = state.dirty;
-        state.notice = state.dirty ? 'Поручение изменилось. Ваш текст остался в форме. Проверьте его и явно сохраните перед продолжением работы с чек-листом.' : 'Поручение изменилось. Загружена актуальная версия. Проверьте пункты и текст перед следующим действием.'; state.noticeKind = 'error';
+        state.notice = state.dirty ? 'Поручение изменилось. Ваш текст остался в форме. Проверьте его и явно сохраните перед продолжением работы.' : 'Поручение изменилось. Загружена актуальная версия. Проверьте изменения перед следующим действием.'; state.noticeKind = 'error';
       } else {
         state.needsRefresh = true;
         state.notice = 'Сохранение не подтверждено. Проверьте актуальные данные перед повторным действием.'; state.noticeKind = 'error';
@@ -264,7 +265,7 @@ export function startAssignmentPage(documentObject = document, locationObject = 
     state.dirty = state.comment !== (state.task?.comment || '') || state.evidence !== (state.task?.evidence_url || '');
     connectionStatus(state.dirty ? 'Не сохранено' : 'Сохранено', state.dirty ? '' : 'saved');
     const button = documentObject.getElementById('submit-result');
-    if (button) button.disabled = state.busy || state.needsRefresh || state.draftConflict || state.task.progress.total === 0 || state.task.progress.completed !== state.task.progress.total || !(state.comment.trim() || safeEvidence(state.evidence.trim()));
+    if (button) button.disabled = state.busy || state.needsRefresh || state.draftConflict || state.task.progress.completed !== state.task.progress.total || !(state.comment.trim() || safeEvidence(state.evidence.trim()));
   });
   root.addEventListener('toggle', event => {
     const section = event.target;

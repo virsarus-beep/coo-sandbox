@@ -122,7 +122,7 @@
         <span class="wl-title" title="${title}">${title}</span>
         <span class="wl-person">${esc(t.assignee_display)}</span>${chip(t)}
         <span class="wl-date"><span>${due? (late?'Просрочено · ':'')+esc(due):watch?'Контроль '+esc(watch):'Без срока'}</span>${due&&watch?`<small>Контроль ${esc(watch)}</small>`:''}</span>
-        <span class="wl-progress"><span>${formatNum(n.completed)} / ${formatNum(n.total)}</span><progress max="${Math.max(1,n.total)}" value="${Number(n.completed)}"></progress></span>
+        <span class="wl-progress" ${n.total?'':'hidden'}>${n.total?`<span>${formatNum(n.completed)} / ${formatNum(n.total)}</span><progress max="${n.total}" value="${Number(n.completed)}"></progress>`:''}</span>
       </button>
       ${share?`<button type="button" class="wl-icon wl-share" data-share title="Ссылка и предпросмотр" aria-label="Поделиться задачей · ${esc(t.assignee_display)} · ${title}">${icon('link')}<span>Поделиться</span></button>`:`<button type="button" data-open class="wl-icon" aria-label="Подробности · ${title}">${icon('next')}</button>`}
     </div>`;
@@ -332,7 +332,7 @@
       <section data-linkarea><p class="wl-note">Получаем ссылку…</p></section>
       <details class="wl-preview">
         <summary>${icon('eye')} Что увидит сотрудник ${icon('down')}</summary>
-        <p class="wl-note">Предпросмотр не отмечает ссылку открытой. Здесь можно раскрыть разделы чек-листа.</p>
+        <p class="wl-note">Предпросмотр не отмечает ссылку открытой.</p>
         <div class="wl-employee"></div>
       </details>`);
     box.querySelector('[data-back]').onclick=()=>details(ctx,t);
@@ -342,7 +342,7 @@
       if(!previewPanel.open||previewLoaded)return;
       previewLoaded=true;
       preview.textContent='Загружаем предпросмотр…';
-      import('./assignment.js?v=79a7c2849da0').then(module=>{
+      import('./assignment.js?v=916818ff18a5').then(module=>{
         if(!box.isConnected)return;
         const markup=module.taskMarkup(t,{preview:true});
         preview.textContent='';
@@ -417,9 +417,9 @@
       ${t.feedback?`<div class="wl-caption">Комментарий руководителя</div><p class="wl-copy">${esc(t.feedback)}</p>`:''}
       ${t.comment||proof||t.submitted_at?`<section class="wl-evidence"><strong>Результат</strong> ${t.submitted_at?esc(stamp(t.submitted_at))+' МСК':''}
         ${t.comment?`<p class="wl-copy">${esc(t.comment)}</p>`:''}${proof?`<a href="${esc(proof)}" rel="noopener noreferrer" target="_blank">Открыть подтверждение ↗</a>`:''}</section>`:''}
-      <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>${completed.size} / ${t.progress.total}</span>
-      ${t.sections.length>1?'<button class="wl-back" data-expand>Раскрыть все</button>':''}</div>
-      <div class="wl-groups">
+      ${t.sections.length?`<div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>${completed.size} / ${t.progress.total}</span>
+      ${t.sections.length>1?'<button class="wl-back" data-expand>Раскрыть все</button>':''}</div>`:''}
+      <div class="wl-groups" ${t.sections.length?'':'hidden'}>
       ${t.sections.map((s,i)=>`<details data-section="${esc(s.id)}" ${expanded?expanded.has(s.id)?'open':'':!i?'open':''}>
         <summary><strong>${esc(s.title)}</strong><span>${s.items.filter(item=>completed.has(item.id)).length} / ${s.items.length}</span>${icon('down')}</summary>
         ${s.items.map(item=>`<label class="wl-item"><input type="checkbox" value="${esc(item.id)}" ${completed.has(item.id)?'checked':''} ${isClosed?'disabled':''}><span>${esc(item.text)}</span></label>`).join('')}
@@ -525,7 +525,7 @@
       count+=items.length;
       sections.push({id:s?.id||'s'+crypto.randomUUID(),title,items});
     }
-    if(!sections.length||sections.length>12)throw Error('В задаче должно быть от 1 до 12 разделов.');
+    if(sections.length>12)throw Error('В задаче может быть до 12 разделов.');
     if(count>100)throw Error('В одной задаче может быть до 100 пунктов.');
     return sections;
   }
@@ -534,7 +534,7 @@
     const name=String(typeof item==='string'?item:item.title||'').trim();
     const result=String(item.expected_result||'').trim();
     return {title:name.slice(0,200),purpose:[name.length>200?name:'',result].filter(Boolean).join('\n'),
-      sections:[{title:'Чек-лист',items:[{text:name}]}]};
+      sections:[]};
   }
   function edit(ctx,t,planId,datesOnly=false,item) {
     const tracked=!!(t&&root.Projects?.linked(ctx.workspace,t.id)?.length);
@@ -544,7 +544,7 @@
     const base=t?.due_date||ctx.today;
     const draft=fromPlan(item);
     const current=t?.assignee_display||'Я', plan=t?.plan_id||planId||null;
-    const sections=t?.sections||draft.sections||[{title:'Чек-лист',items:[]}], completed=new Set(t?.completed_ids||[]);
+    const sections=t?.sections||draft.sections||[], completed=new Set(t?.completed_ids||[]);
     const locked=!!(t?.started_at||completed.size||t?.status==='in_progress');
     const box=modal(ctx,datesOnly?'Срок и контроль':t?'Изменить задачу':'Новая задача',`
       <form class="wl-form">
@@ -574,10 +574,10 @@
       <label class="wl-f">${t.due_date?'Кто предложил перенос':'Кто назначил срок'}<input name="initiator" maxlength="120" value="Я"></label>
       <label class="wl-f">${t.due_date?'Причина переноса':'Основание для срока'}<input name="reason" maxlength="2000" placeholder="Что изменилось"></label></div>`:''}
       ${datesOnly?'':`
-        <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>Один пункт на строку</span></div>
+        <div class="wl-flex wl-checkhead"><strong>Чек-лист</strong><span>По желанию</span></div>
         ${completed.size?'<p class="wl-note">Чтобы изменить выполненный пункт, сначала снимите отметку в карточке.</p>':''}
         <div class="wl-edit-sections">${sections.map((s,i)=>sectionForm(s,completed,i)).join('')}</div>
-        <button type="button" class="wl-back" data-add>${icon('plus')} Раздел</button>`}
+        <button type="button" class="wl-back" data-add>${icon('plus')} Добавить раздел</button>`}
       <div class="wl-foot"><button type="button" class="btn" data-cancel>Отмена</button>
       <button type="submit" class="btn primary">${t?'Сохранить':'Создать задачу'}</button></div>
       </form>`);
@@ -641,12 +641,11 @@
       const editor=box.querySelector('.wl-edit-sections');
       box.querySelector('[data-add]').onclick=()=>{
         if(editor.childElementCount>=12)return showError(box,Error('В чек-листе может быть до 12 разделов.'));
-        editor.insertAdjacentHTML('beforeend',sectionForm({title:'',items:[]},completed,-1));
+        editor.insertAdjacentHTML('beforeend',sectionForm({title:editor.childElementCount?'':'Чек-лист',items:[]},completed,-1));
         editor.lastElementChild.querySelector('[data-heading]').focus();
       };
       editor.onclick=e=>{
         const target=e.target.closest('[data-remove]');if(!target)return;
-        if(editor.childElementCount===1)return showError(box,Error('Оставьте хотя бы один раздел.'));
         const section=target.closest('.wl-section');
         if(!section.querySelector('textarea').value.trim()||root.confirm('Убрать раздел и его пункты из формы?'))section.remove();
       };

@@ -1,6 +1,6 @@
 'use strict';
 // Substituted by build_pages.py. Cache only the fixed owner interface for this scope.
-const RELEASE = 'b2841f2773ec9d81';
+const RELEASE = '640faab75870a74e';
 const FILES = [
   "./manifest.webmanifest",
   "./static/agenda.css?v=30ad0ad867a2",
@@ -30,7 +30,7 @@ const FILES = [
   "./static/roadmap.css?v=2b492361ca2a",
   "./static/roadmap.js?v=a7e3a550345c",
   "./static/worklist.css?v=f79c00b6e243",
-  "./static/worklist.js?v=3374f038f522"
+  "./static/worklist.js?v=21ba3cc9d0ca"
 ];
 const base = new URL(self.registration.scope);
 const prefix = 'coo-shell:' + base.pathname + ':';
