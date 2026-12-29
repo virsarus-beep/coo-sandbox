@@ -43,6 +43,13 @@
 .wl-empty{display:flex;align-items:center;justify-content:center;gap:12px;min-height:92px;color:var(--wl-muted);padding:16px;flex-wrap:wrap}
 .wl-head,.wl .wl-read{display:grid;grid-template-columns:var(--wl-cols);gap:10px;min-width:0;align-items:center}
 .wl-head{padding:10px 116px 10px 14px;font-size:11px;color:var(--wl-muted);background:#f8fafb}
+.wl .wl-sort{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-width:0;min-height:26px;width:100%;padding:0;background:transparent;border:0;border-radius:4px;color:inherit;font:inherit;text-align:left;white-space:nowrap;box-shadow:none}
+.wl-sort span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wl-sort svg{opacity:.55}
+.wl .wl-sort[aria-pressed=true]{color:var(--wl-teal);font-weight:700}
+.wl-sort[aria-pressed=true] svg,.wl-sort:hover svg{opacity:1}
+.wl .wl-sort:hover{color:var(--wl-teal)}
+.wl-head:has(.wl-sort){padding-block:3px}
 .wl-row{border-top:1px solid #e8eff1;display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 108px;position:relative}
 .wl-row.wl-late:before{content:'';position:absolute;inset:8px auto 8px 0;width:3px;border-radius:0 3px 3px 0;background:#d66b55}
 .wl-read,.wl-row{transition:background .12s}
@@ -204,3 +211,5 @@
  .wl-box .wl-period-values{grid-template-columns:minmax(0,1fr) minmax(82px,.46fr)}
  .wl-box .wl-period-values:has([data-index][hidden]){grid-template-columns:1fr}
 }
+
+@media(max-width:430px){.wl-filters fieldset:has(select[name=sort])>div{grid-template-columns:minmax(0,1fr)}}
