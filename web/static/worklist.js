@@ -291,37 +291,30 @@
       else ctx.toast(error.message);
     } finally {box.inert=false;box.removeAttribute('aria-busy');}
   }
-  // The text is a local, editable draft for one recipient. No task or link is changed.
-  const requestVerbs={подготовить:'Подготовь',предоставить:'Предоставь',собрать:'Собери',проверить:'Проверь',согласовать:'Согласуй',
-    определить:'Определи',оценить:'Оцени',выявить:'Выяви',разработать:'Разработай',сформировать:'Сформируй',
-    организовать:'Организуй',передать:'Передай',внедрить:'Внедри',обновить:'Обнови',доработать:'Доработай',
-    запустить:'Запусти',изучить:'Изучи',обеспечить:'Обеспечь',уточнить:'Уточни',получить:'Получи',
-    провести:'Проведи',настроить:'Настрой',создать:'Создай',рассчитать:'Рассчитай',предложить:'Предложи',
-    сверить:'Сверь',проанализировать:'Проанализируй',отправить:'Отправь',
-    составить:'Составь',добавить:'Добавь',установить:'Установи',закрепить:'Закрепи'};
-  const compactText = value => String(value??'').replace(/\s+/g,' ').replace(/—/g,',').trim();
-  const sentence = value => /[.!?…]$/u.test(value)?value:value+'.';
-  function shareBody(t) {
-    const name=compactText(t.assignee_display), title=compactText(t.title);
-    const greeting=name?name+', добрый день!':'Добрый день!';
-    if(t.status==='submitted')return `${greeting}\n\nСпасибо за результат по задаче «${title}»! Посмотрю и вернусь с обратной связью.`;
-    const match=title.match(/^([А-Яа-яЁё]+)\s+(.+)$/u), verb=match&&requestVerbs[match[1].toLowerCase()];
-    // Keep compound infinitives grammatical (e.g. «собрать ... и передать»).
-    // Do not guess whether a nested infinitive belongs to the main request.
-    const compound=match&&/(?:^|[\s,;])(?:и|или|а также)\s+[а-яё]+(?:ть(?:ся)?|ти(?:сь)?|чь)(?=[\s,;.!?]|$)/iu.test(match[2]);
-    const request=verb?sentence(compound?`Прошу ${match[1].toLowerCase()} ${match[2]}`:`${verb}, пожалуйста, ${match[2]}`):`Прошу заняться задачей «${title}».`;
-    const deadline=t.due_date?'Срок: '+dueLabel(t)+'.':t.followup_date?date(t.followup_date)+' согласуем дату завершения.':'Срок согласуем отдельно.';
-    // Use a short, distinct result verbatim. Long descriptions and criteria stay in the card.
-    const purpose=compactText(t.purpose), norm=x=>x.toLowerCase().replace(/[^а-яёa-z0-9]+/gu,' ').trim();
-    const extra=purpose&&purpose.length<=130&&title.length+purpose.length<=215&&!norm(title).includes(norm(purpose))&&!norm(purpose).includes(norm(title))?'Результат: '+sentence(purpose):'';
-    const instruction=(t.status==='assigned'?'Как начнёшь, нажми «Приступить». ':'')+(Number(t.progress?.total)>0?'Отмечай готовые пункты. ':'')+'По готовности добавь ссылку или комментарий и нажми «Передать результат».';
-    return [greeting,[request,extra,deadline].filter(Boolean).join('\n'),instruction,'Спасибо!'].join('\n\n');
-  }
+  // The full message is written by the owner for this task. Never infer wording from task data.
+  const linkMarker='[Ссылка на задачу]';
   function withShareLink(body,url) {
     const text=String(body??'').trim();
-    return url&&!text.split(/\s+/u).includes(url)?[text,url].filter(Boolean).join('\n\n'):text;
+    if(!url)return text;
+    if(text.includes(url)){
+      const [before,...after]=text.replaceAll(linkMarker,'').split(url);
+      return (before+url+after.join('')).trim();
+    }
+    const at=text.indexOf(linkMarker);
+    if(at<0)return [text,url].filter(Boolean).join('\n\n');
+    return (text.slice(0,at)+url+text.slice(at+linkMarker.length).replaceAll(linkMarker,'')).trim();
   }
-  function shareMessage(t,url) {return withShareLink(shareBody(t),url);}
+  function shareMessage(invitation,url) {
+    const body=typeof invitation?.text==='string'?invitation.text:'';
+    return withShareLink(body,url);
+  }
+  function invitationNote(invitation,today) {
+    if(!invitation?.text)return 'Текст пока не подготовлен. Можно написать его здесь или скопировать только ссылку.';
+    if(invitation.changed)return 'Задача изменилась. Перед отправкой проверь, актуальны ли текст и срок.';
+    if(invitation.written_on&&invitation.written_on!==today&&/(?:^|[^а-яё])(?:сегодня|завтра|вчера)(?:$|[^а-яё])/iu.test(invitation.text))
+      return 'Текст подготовлен '+date(invitation.written_on)+'. Проверь слова «сегодня» и «завтра» перед отправкой.';
+    return 'Текст можно изменить перед отправкой. Вместо «[Ссылка на задачу]» подставится личная ссылка.';
+  }
   async function copy(box,ctx,text,title,manual) {
     box.querySelector('.wl-error').hidden=true;
     manual.hidden=true;
@@ -366,19 +359,24 @@
     async function fetchLink(){
       area.innerHTML='<p class="wl-note">Получаем ссылку…</p>';
       try {
-        const {url}=await ctx.api('task.link',{id:t.id,version:t.version});
+        const {url,invitation}=await ctx.api('task.link',{id:t.id,version:t.version});
         if(!box.isConnected)return;
         if(!/^https:\/\/[^\s#?]+\/assignment\.html#token=[a-f0-9]{64}$/.test(url)||![location.origin,'https://virsarus-beep.github.io'].includes(new URL(url).origin))throw Error('Ссылка на поручение недоступна.');
         area.innerHTML=`
-          <label class="wl-f wl-message">Сообщение для сотрудника<textarea rows="7" data-message spellcheck="true">${esc(shareMessage(t))}</textarea></label>
-          <p class="wl-note wl-message-note">Текст можно изменить. Личная ссылка добавится автоматически.</p>
+          <label class="wl-f wl-message">Сообщение для сотрудника<textarea rows="${invitation?.text?12:5}" data-message spellcheck="true" placeholder="Напиши сообщение сотруднику">${esc(shareMessage(invitation))}</textarea></label>
+          <p class="wl-note wl-message-note">${esc(invitationNote(invitation,ctx.today))}</p>
           <button type="button" class="btn primary wl-stretch" data-copy-message>${icon('copy')} Копировать текст со ссылкой</button>
           <div class="wl-flex wl-share-actions"><button type="button" class="btn" data-copy-link>${icon('link')} Копировать ссылку</button>
           ${typeof navigator.share==='function'?'<button type="button" class="btn" data-send>'+icon('send')+' Отправить</button>':''}</div>
           <div data-manual-copy hidden><label class="wl-f">Текст для ручного копирования<textarea readonly rows="5" spellcheck="false"></textarea></label></div>`;
         const msg=area.querySelector('[data-message]'), manual=area.querySelector('[data-manual-copy]');
         const currentMessage=()=>withShareLink(msg.value,url);
-        msg.addEventListener('input',()=>{manual.hidden=true;box.querySelector('.wl-error').hidden=true;});
+        const syncActions=()=>{
+          const empty=!msg.value.replaceAll(linkMarker,'').trim();
+          for(const button of area.querySelectorAll('[data-copy-message],[data-send]'))button.disabled=empty;
+          manual.hidden=true;box.querySelector('.wl-error').hidden=true;
+        };
+        msg.addEventListener('input',syncActions);syncActions();
         area.querySelector('[data-copy-link]').onclick=()=>copy(box,ctx,url,'Ссылка скопирована',manual);
         area.querySelector('[data-copy-message]').onclick=()=>copy(box,ctx,currentMessage(),'Текст со ссылкой скопирован',manual);
         area.querySelector('[data-send]')?.addEventListener('click',async()=>{
@@ -694,5 +692,5 @@
     }
   }
   root.Worklist={render,open,filter,clearCache,newForList:ctx=>open(ctx,null,state.plan_id),create:(ctx,planId,item)=>edit(ctx,null,planId,false,item)};
-  if(typeof module!=='undefined'&&module.exports)module.exports={displayStatus,periodEnd,periodIndex,dueLabel,categories,views,fromPlan,shareMessage,withShareLink,compileSections,row,pageHtml,filter,render};
+  if(typeof module!=='undefined'&&module.exports)module.exports={displayStatus,periodEnd,periodIndex,dueLabel,categories,views,fromPlan,shareMessage,withShareLink,compileSections,row,pageHtml,filter,render,invitationNote};
 })(globalThis);
